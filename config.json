@@ -1,0 +1,13 @@
+{
+  "enabled": true,
+  "transcript": true,
+  "footer": true,
+  "promptNavigation": true,
+  "asyncActivity": {
+    "enabled": true,
+    "reducedMotion": false
+  },
+  "diagnostics": {
+    "enabled": false
+  }
+}
