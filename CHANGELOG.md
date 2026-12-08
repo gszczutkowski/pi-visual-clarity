@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## [0.2.0]
 
+- Organize implementation by feature and update architecture and acceptance documentation.
+- Improve transcript subagent exchanges, restore native prompt styling on teardown and reset copy feedback when its source changes.
+- Add footer alert colors for thinking level, context usage and account utilization.
 - Fix Async activity UUID-only labels after sparse completion notifications; recover branch-bound launch names, roles, feature IDs and model requests during live updates and replay.
 - Preserve known coordinators and their real children in untyped observer snapshots; right-align activity counters and recover saved progress durations.
 
