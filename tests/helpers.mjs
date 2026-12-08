@@ -1,5 +1,5 @@
 import { Container, stripTerminalSequences } from '@earendil-works/pi-tui';
-import { mountTranscript } from '../src/ui-bridge.mjs';
+import { mountTranscript } from '../src/transcript/ui-bridge.mjs';
 export const message = (text, calls = []) => ({ role: 'assistant', content: [{ type: 'text', text }, ...calls], stopReason: calls.length ? 'toolUse' : 'stop', usage: { input: 1, output: 1, cost: { total: 0 } } });
 export function harness(copy) {
   const chat = new Container(), doc = new Container();

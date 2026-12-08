@@ -1,5 +1,5 @@
 import { visibleWidth, truncateToWidth, stripTerminalSequences } from '@earendil-works/pi-tui';
-import { frame } from './frames.mjs';
+import { frame } from '../frames.mjs';
 const icons = { coordinator: '󰒍', worker: '󰢻', reviewer: '󰛐', tester: '󰂕', documenter: '󰨸', scout: '󰆌', architect: '󰺾' };
 const symbols = { queued: '', pending: '', running: '◐', complete: '', completed: '', failed: '', partial: '', paused: '', stopped: '', rejected: '' };
 const outcomes = { complete: ['', 'wynik pozytywny'], failed: ['', 'niepowodzenie'], partial: ['', 'wynik częściowy'], changes_required: ['󰝶', 'wymagane zmiany'], rejected: ['', 'odrzucono'], blocked: ['', 'zablokowano'], not_verified: ['', 'niezweryfikowano'], stopped: ['', 'zatrzymano'] };

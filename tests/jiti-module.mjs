@@ -8,7 +8,7 @@ const require = createRequire(join(hostRoot, 'package.json'));
 const { createJiti } = require('jiti');
 const alias = { '@earendil-works/pi-coding-agent': join(hostRoot, 'dist/index.js'), '@earendil-works/pi-tui': require.resolve('@earendil-works/pi-tui') };
 const jiti = createJiti(import.meta.url, { alias, moduleCache: false, fsCache: false });
-const bridge = await jiti.import(resolve('src/ui-bridge.mjs'));
+const bridge = await jiti.import(resolve('src/transcript/ui-bridge.mjs'));
 const { Container } = await import(pathToFileURL(alias['@earendil-works/pi-tui']).href);
 const document = new Container(), chat = new Container();
 document.addChild(new Container()); document.addChild(new Container()); document.addChild(chat);

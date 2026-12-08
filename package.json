@@ -1,6 +1,6 @@
 {
   "name": "pi-visual-clarity",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Branch-local conversation presentation for Pi 1.8.0",

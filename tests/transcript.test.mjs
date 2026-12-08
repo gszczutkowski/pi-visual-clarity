@@ -2,11 +2,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Text } from '@earendil-works/pi-tui';
 import { UserMessageComponent, AssistantMessageComponent, ToolExecutionComponent, CustomMessageComponent, getMarkdownTheme } from '@earendil-works/pi-coding-agent';
-import { conversation } from '../src/presentation.mjs';
+import { conversation } from '../src/transcript/conversation.mjs';
 import { harness, message } from './helpers.mjs';
 const call = id => ({ type: 'toolCall', id, name: 'read', arguments: { path: id } });
 function tool(h, id) { return new ToolExecutionComponent('read', id, { path: id }, {}, undefined, h.tui, process.cwd()); }
 
+test('prompt frame removes only the native user background and restores native rendering', () => {
+  const h = harness(), row = new UserMessageComponent('Prompt **bold**\n\nSecond paragraph');
+  const markdown = row.children[0];
+  const background = '\x1b[48;2;50;50;50m';
+  markdown.defaultTextStyle = { ...markdown.defaultTextStyle, bgColor: text => `${background}${text}\x1b[49m` };
+  markdown.invalidate();
+  const style = markdown.defaultTextStyle;
+  h.chat.addChild(row);
+  const native = row.render(80).join('\n');
+  assert.ok(native.includes(background));
+  const bridge = h.mount();
+  for (const width of [80, 45, 120, 80]) {
+    const output = h.chat.render(width).join('\n');
+    assert.ok(!output.includes(background));
+    assert.match(output, /User prompt/);
+    assert.match(output, /bold/);
+    assert.match(output, /Second paragraph/);
+    assert.equal(markdown.defaultTextStyle, style);
+    assert.ok(row.render(width).join('\n').includes(background));
+  }
+  bridge.dispose();
+  assert.equal(row.render(80).join('\n'), native);
+});
 test('paired live/replay: intermediate answer migrates once; saved heading and native notice stay in order', () => {
   const h = harness();
   h.chat.addChild(new UserMessageComponent('Prompt'));

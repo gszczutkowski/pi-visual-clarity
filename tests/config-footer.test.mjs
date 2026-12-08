@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { visibleWidth } from '@earendil-works/pi-tui';
 import { resolveConfig } from '../src/config.mjs';
-import { renderFooter, footerVariant, variants } from '../src/footer.mjs';
+import { renderFooter, footerVariant, variants } from '../src/footer/render-footer.mjs';
 
 test('config: defaults → base → explicit nested project keys, including false', () => {
   const config = resolveConfig({ diagnostics: { enabled: false }, asyncActivity: { reducedMotion: true } }, { promptNavigation: false, asyncActivity: { enabled: false } });
@@ -34,6 +34,36 @@ test('footer chooses FIRST fitting variant based on BOTH terminal-cell line widt
   for (const v of variants) {
     const width = Math.max(...footerVariant(facts, v).map(visibleWidth));
     assert.notEqual(renderFooter(facts, width).variant, 'clipped');
+  }
+});
+test('footer colors thinking and utilization at exact thresholds without coloring adjacent fields', () => {
+  const red = '\x1b[38;2;220;72;72m', orange = '\x1b[38;2;230;150;50m', reset = '\x1b[0m';
+  for (const variant of variants) {
+    for (const thinking of ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']) {
+      const line = footerVariant({ thinking }, variant)[1];
+      const text = `${variant === 'd' ? '' : ' '}${thinking}`;
+      assert.equal(line, ['high', 'xhigh'].includes(thinking) ? `${red}${text}${reset}` : text);
+    }
+    for (const percent of [0, 39.9, 40, 49.9, 50, 79.9, 80, 100]) {
+      const data = { model: 'model', contextPercent: percent, quota: { label: 'Codex', window: '7d0h', percent, resetIn: '1d12h' } };
+      const fields = footerVariant(data, variant)[1].split(' • ');
+      assert.equal(fields.shift(), '' + (variant === 'd' ? '' : ' ') + 'model');
+      if (variant !== 'f') {
+        const text = `󰈸${variant === 'd' ? '' : ' '}${percent.toFixed(1)}%`;
+        const color = percent >= 80 ? red : percent >= 40 ? orange : '';
+        assert.equal(fields.shift(), color ? `${color}${text}${reset}` : text);
+      }
+      if (!['e', 'f'].includes(variant)) {
+        const quota = fields.shift(), color = percent >= 80 ? red : percent >= 50 ? orange : '';
+        if (variant === 'full') {
+          assert.ok(quota.startsWith('Codex 7d0h ' + color + '['));
+          assert.ok(quota.endsWith(`] ${percent}%` + (color ? reset : '')));
+        } else assert.equal(quota, color ? `${color}${percent}%${reset}` : `${percent}%`);
+        if (['full', 'a'].includes(variant)) assert.equal(fields.shift(), '󰑐 1d12h');
+      }
+      assert.deepEqual(fields, []);
+      for (const width of [1, 40, 80, 120, 200]) assert.ok(renderFooter(data, width).lines.every(line => visibleWidth(line) <= width));
+    }
   }
 });
 test('footer: no Git or metrics, long/wide names and control-sequence sanitization', () => {

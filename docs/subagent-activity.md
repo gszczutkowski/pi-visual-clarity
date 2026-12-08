@@ -1,35 +1,20 @@
-# Subagent activity frame
+# Async activity panel
 
-Target: Pi 1.8.0 with pi-subagents 0.90.0. This specifies a read-only view, not a way to launch agents, judge their work or grant acceptance. Keep **role**, **execution state**, **work outcome** and **parent acceptance** as four independent facts.
-
-## One automatic summary
-
-Show **Async activity** for observed work on the current session branch. For this to be the **only automatic** subagent panel, two upstream surfaces must be hidden: `asyncWidget` (the native `subagent-async` widget) and `fleetView` (the persistent Fleet summary). Both default to `true`; collapsing a widget or disabling only one is not equivalent.
-
-This is an operator setting, not an installation side effect. Merge the following **top-level keys** into `~/.pi/agent/extensions/subagent/config.json`, preserving other keys, then `/reload` or restart Pi:
-
-```json
-{
-  "asyncWidget": false,
-  "fleetView": false
-}
-```
-
-Do not change Pi's `settings.json`, intercept other extensions' widgets, or hide tool calls/results from history. Background execution, tracking, events, notifications, diagnostics and the on-demand `/subagents-fleet` inspector remain available. With both switches off there is no native automatic fallback if this frame is unavailable.
+**Async activity** is a read-only summary of observed subagent work on the current session branch, separate from [Agent activity](activity-and-editor.md). It distinguishes **role**, **execution state**, **work outcome** and **parent acceptance**. See the [README](../README.md#optional-pi-subagents-panel) for compatibility, recovery limits and how to opt out of the upstream automatic panels.
 
 ## Reference view and row layout
 
-Illustrative fixture, not a captured session; names, models and metrics are examples:
+Example with two features (not a screenshot):
 
 ```text
 ╭─ Async activity 󰁝 󰁅 ──────────────────── features 2 · steps 6 · 3/6 done ─╮
 │ ◐ 󰒍 F1 · Logowanie                                                        │
 │  ├─ 󰢻 Implementacja · Zmiany gotowe · model-a · high · 8 turns            │
 │ 󰝶 ├─ 󰛐 Przegląd · Brak walidacji sesji · model-b · high · 4 turns          │
-│ ◐ └─ 󰂕 Testy · model-c · medium · 3 turns · 12k token · 48s                │
+│ ◐ └─ 󰂕 Testy · model-c · medium · 3 turns · 12000 token · 48s              │
 │  󰒍 F2 · Eksport raportów · Brak środowiska do testów                      │
 │  ├─ 󰢻 Implementacja · Eksport gotowy · model-a · high · 6 turns            │
-│  ├─ 󰛐 Przegląd · model-b · high · 2 turns · 8k token · 31s                │
+│  ├─ 󰛐 Przegląd · model-b · high · 2 turns · 8000 token · 31s              │
 │  └─ 󰂕 Testy · requested model-c · medium                                  │
 ╰───────────────────────────────────────────────────────────────────────────╯
 ```
@@ -77,7 +62,7 @@ Normalize roles to lowercase and replace spaces/underscores with hyphens. Always
 | not_verified |  | niezweryfikowano |
 | stopped |  | zatrzymano |
 
-While running, queued or paused, show execution state. For finished work with a recorded outcome, show its symbol and shortened explanation (or the default text). A completed coordinated agent without a recorded outcome shows `?` and `wynik nieodnotowany`; a standalone agent without outcome evidence shows execution only. No successful exit proves a positive work outcome. The coordinator's state and outcome come from its **own** run, never the worst child state or a roll-up of successful children. Show `acceptance: rejected` separately unless rejection is already unambiguous in the displayed state. Even a coordinator's positive outcome is not parent acceptance.
+While running, queued or paused, the panel shows execution state. For finished work with a recorded outcome, it shows the outcome symbol and explanation (or default text), subject to available width. A finished child without a recorded outcome shows `?` and `wynik nieodnotowany`; a standalone agent without outcome evidence keeps its execution symbol. A coordinator reports its **own** run, not a roll-up of children. `acceptance: rejected` appears separately unless the execution state or work outcome already says `rejected`. A successful exit or positive outcome does not prove parent acceptance.
 
 ### Running indicator
 
@@ -88,7 +73,7 @@ For coordinators and ordinary agents alike, cycle the leading status symbol thro
 - Stop the timer when the panel is hidden or closed, or when no `running` row is visible (including after scrolling). With reduced motion enabled, use a static `◐` and no timer.
 - The animation represents the recorded `running` state, not recent activity or proof that the process is alive.
 
-Verification before release: check all four glyphs in the target terminal and font for legibility and equal cell width. The role icon and tree branches must not shift between frames.
+Glyph legibility and equal cell width are part of [physical terminal acceptance](terminal-acceptance.md#existing-branch-activity--diagnostics).
 
 ## Data contract and identity
 
@@ -96,19 +81,18 @@ The adapters supply local rows to the renderer. These lookup paths describe sour
 
 | Local field | Source / rule |
 | --- | --- |
-| `id`, `parentId` | Native `runId`/`asyncId`, snapshot root `runs[].id`, confirmed `children`, stage summaries and launch metadata. Scope step IDs such as `step:0` to their run. |
-| `featureId` | Coordinator's explicit `planTask.taskId`, otherwise its native run identity. |
-| `role`, `label` | `agent` then `role`; `label`, `sessionName`, `name`, then `task`/`description`, finally ID. |
-| `executionState` | `execution.status`, then `status`, then `state`. |
-| `workOutcome`, explanation | Validated `structuredOutput` for that run; for clear-pi parity, an explicitly recognized report verdict is a fallback. Never infer a verdict from arbitrary prose. |
-| `acceptance` | `acceptance.status` describes the ledger (including `acceptance: rejected`), not the work outcome or process exit. Attribute a decision to the parent only with recorded `acceptance.parentDecision`. |
-| `model`, `requestedModel` | Use `resolvedModel.provider` + `/` + `resolvedModel.model` or documented evidence from this agent's own reply for the actual model. A snapshot/launch `model` alone is not that evidence. Label a known request `requested <model>` when the actual model is unknown or differs. |
+| `id`, `parentId` | Native run IDs, confirmed child relationships and launch metadata. Scope local step IDs such as `step:0` to their owning run. |
+| `featureId` | Coordinator's explicit `planTask.taskId`; feature counts fall back to the run identity. |
+| `role`, `label` | `agent` then `role`; `label`, `sessionName`, `name`, then `task`/`description`, finally ID. Sparse updates do not overwrite stronger names. |
+| `executionState` | `execution.status`, then `status`, then `state`. Unknown states such as `detached` do not imply completion. |
+| `workOutcome`, explanation | Recognized `structuredOutput.status` plus a non-empty `summary` or `reason`; failed structured output, prose and exit codes do not qualify. |
+| `acceptance` | `acceptance.status` describes the ledger, not the work outcome or process exit. A parent decision is separate evidence (`acceptance.parentDecision`). |
+| `model`, `requestedModel` | Actual model from `resolvedModel` or the agent's own assistant reply. `requestedModel` or launch/snapshot `model` can appear as `requested <model>` when actual model is unknown or differs. |
 | `thinking`, `turns` | `thinking`; `turnCount`, `activity.turnCount`, `progress.turnCount`, then `usage.turns`. |
-| `tokens` | `tokens.total`, `activity.tokens`, `progress.tokens`, then `usage.input + usage.output` when known. |
-| `durationMs` | `durationMs` or saved duration; for a finished stage, `endedAt - startedAt` if both exist. |
-| Additional message | Execution error, unavailable output or incomplete evidence, when relevant. |
+| `tokens` | `tokens.total`, `activity.tokens`, `progress.tokens`, then `usage.input + usage.output` when both are known. |
+| `durationMs` | `durationMs`, then the value in `activity`, `progress` or `progressSummary`, then `endedAt - startedAt` when valid. |
 
-Identify coordinators by **role**, not node kind. Flatten `workflow` wrappers, collapse a `subagent` and its own single `step` into one row, and skip `host-step`. Deduplicate live and saved evidence by native identities; never join by similar labels/prompts or use opaque `data.fleet.entries[].key` as a run ID.
+Coordinators are identified by **role**, not node kind. The adapter flattens `workflow` wrappers, collapses a matching `subagent` and its own single `step`, and skips `host-step`. Live and saved rows merge by native identity or a confirmed alias, never by similar labels/prompts or opaque Fleet keys.
 
 ## Counts and acceptance examples
 
@@ -119,11 +103,7 @@ Identify coordinators by **role**, not node kind. Flatten `workflow` wrappers, c
 
 ## Observation, refresh and recovery
 
-1. Bind reads to the active session and branch from `ctx.sessionManager`. Pi supplies lifecycle, tool updates and the event bus; pi-subagents supplies read-only **in-process observer RPC v1**. This is neither HTTP nor `pi --mode rpc`; an external UI would need an explicit extension/SDK bridge, not an assumption that events appear on stdout.
-2. For each `ping`/`status` request, subscribe to `subagents:rpc:v1:reply:<requestId>` **before** emitting `{version: 1, requestId, method, params: {}}` on `subagents:rpc:v1:request`. Use a unique request ID, validate reply version, ID and success, time out and unsubscribe on every exit path.
-3. Check `ping` capabilities. Subscribe to the change events advertised in `ping.events` **before** the initial `status` read. Typical names: `subagent:jobs-changed`, `subagent:async-started`, `subagent:child-status`, `subagent:async-complete`, `subagent:process-terminal`. These are invalidation signals, not records. Coalesce bursts (e.g. 250 ms); if a read is in flight, perform a trailing read.
-4. Read `reply.data.asyncSnapshot` (`kind: pi-subagents.async-status-snapshot`, `version: 1`). `runs[]` and nested children provide IDs, kinds, labels, states and some runtime fields. `caps` bounds this projection: nonzero `omitted.runs`, nonzero `omitted.children` or `omitted.byteLimitExceeded` means incomplete, not idle. The snapshot is not an archive and does not guarantee tokens, requested model, work outcome or acceptance.
-5. For foreground `subagent` calls use `tool_execution_update.partialResult.details` and `tool_execution_end.result.details`. Recover history from current-branch `subagent` results (`details.results[]`), `subagent-notify` messages (`details.runs[]`) and explicitly referenced, run-scoped artifacts. Use `(runId, index)` for foreground result rows when supplied. Do not scan unrelated sessions or follow paths quoted in prose. If live RPC is unavailable, show only evidenced history and indicate the limitation.
-6. On session/branch replacement or shutdown, clear old subscriptions, timers and pending requests; ignore late replies. Rebuild only for the new scope. An old `lastActivityAt` or status file alone is never evidence of a dead process.
-
-Reference material: clear-pi `README.md` (Async activity and One automatic activity panel), `activity-view.ts`, `async-progress.ts`, `config.ts`, `progress-outcome.ts`; pi-subagents 0.90.0 `docs/configuration.md` (`asyncWidget`, `fleetView`), `docs/extension-api.md` (Refresh a host view without polling), and `src/runs/shared/async-status-projection.d.ts`. The panel settings are documented upstream; this project's renderer and live integration are not yet implemented or tested.
+- Pi supplies current-branch launch calls, tool results and notifications. The adapter binds status roots to native launch IDs before admitting them and their confirmed descendants. Foreground results with no separate run ID use the owning run and stable stage index. The extension does not read result artifacts from disk.
+- The read-only integration uses **in-process observer RPC v1**, not HTTP or `pi --mode rpc`. It subscribes to the request-specific reply before sending `ping` or `status`, validates the envelope, and unsubscribes on reply, timeout or disposal.
+- If `ping` advertises snapshot v1, the adapter subscribes to advertised changes before the first status read. Change events invalidate the view's snapshot rather than supplying records. Bursts coalesce over 250 ms with at most one read in flight and one trailing refresh. There is no polling.
+- A bounded, unavailable or unbound snapshot is not proof of an idle branch. If RPC is unavailable, only evidenced branch history is shown. Branch replacement or shutdown cancels old subscriptions and requests; late replies cannot update the new branch.

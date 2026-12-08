@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Container, Text, stripTerminalSequences } from '@earendil-works/pi-tui';
 import { VERSION, UserMessageComponent, AssistantMessageComponent, ToolExecutionComponent } from '@earendil-works/pi-coding-agent';
-import { mountTranscript } from '../src/ui-bridge.mjs';
-import { BranchRuns } from '../src/presentation.mjs';
-import { snapshotRows } from '../src/subagents-adapter.mjs';
-import { copySource } from '../src/clipboard.mjs';
+import { mountTranscript } from '../src/transcript/ui-bridge.mjs';
+import { BranchRuns } from '../src/async-activity/branch-runs.mjs';
+import { snapshotRows } from '../src/async-activity/subagents-adapter.mjs';
+import { copySource } from '../src/transcript/clipboard.mjs';
 import { message, harness } from './helpers.mjs';
 
 test('installed native prototype: prompt → tool → streaming answer, notice, resize, source copy and teardown', async () => {

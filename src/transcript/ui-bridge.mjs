@@ -1,8 +1,9 @@
 import { VERSION, UserMessageComponent, AssistantMessageComponent, ToolExecutionComponent, CustomMessageComponent } from '@earendil-works/pi-coding-agent';
 import { Container, Markdown, Spacer, Text, stripTerminalSequences } from '@earendil-works/pi-tui';
-import { conversation } from './presentation.mjs';
-import { sourceText, visibleThinking } from './pi-adapter.mjs';
-import { colors, frame, heading, plain, vertical } from './frames.mjs';
+import { conversation } from './conversation.mjs';
+import { exchangeMessage, exchangeTool, exchangeReply } from './subagent-exchanges.mjs';
+import { sourceText, visibleThinking } from '../pi-adapter.mjs';
+import { colors, frame, heading, plain, vertical } from '../frames.mjs';
 import { copySource } from './clipboard.mjs';
 
 // The ONLY private transcript dependency; verified against Pi 1.8.0 components.
@@ -10,6 +11,24 @@ export function locateTranscript(tui, version = VERSION) {
   const doc = tui.children?.[0];
   if (version !== '1.8.0' || doc?.constructor !== Container || doc.children.length !== 3 || !doc.children.every(c => c.constructor === Container)) return;
   return doc.children[2];
+}
+function promptBody(row) {
+  return {
+    invalidate() { row.invalidate(); },
+    render(width) {
+      const markdown = row.children.find(child => child instanceof Markdown);
+      if (!markdown?.defaultTextStyle?.bgColor) return row.render(width);
+      const style = markdown.defaultTextStyle;
+      try {
+        markdown.defaultTextStyle = { ...style, bgColor: undefined };
+        markdown.invalidate();
+        return row.render(width);
+      } finally {
+        markdown.defaultTextStyle = style;
+        markdown.invalidate();
+      }
+    },
+  };
 }
 function part(row, kind) {
   if (kind === 'thinking' && row.lastMessage.content.some(b => b.type === 'thinking' && b.redacted && b.thinking)) {
@@ -85,15 +104,15 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
           saved.forEach(error => records.push(error.record));
         }
       } else if (row instanceof ToolExecutionComponent) {
-        const exchange = exchangeTool(row);
+        const exchange = exchangeTool(row.toolName, row.args, row.result);
         records.push(exchange ? { id: key, kind: 'exchange', ...exchange } : { id: key, kind: 'tool' });
       } else if (row instanceof CustomMessageComponent && row.message) {
         const exchange = exchangeMessage(row.message);
         records.push(exchange ? { id: key, kind: 'exchange', ...exchange, wake: wakes.has(row.message.details) } : { id: key, kind: 'notice' });
-      } else if (row.entry?.customType === 'subagent_supervisor_reply' && typeof row.entry.data?.message === 'string'
-        && typeof row.entry.data?.agent === 'string' && typeof row.entry.data?.runId === 'string' && typeof row.entry.data?.requestId === 'string') {
-        records.push({ id: key, kind: 'exchange', text: row.entry.data.message, peer: row.entry.data.agent, headline: `reply sent to ${row.entry.data.agent}` });
-      } else records.push({ id: key, kind: 'notice' });
+      } else {
+        const exchange = exchangeReply(row.entry);
+        records.push(exchange ? { id: key, kind: 'exchange', ...exchange } : { id: key, kind: 'notice' });
+      }
       if (!(row instanceof AssistantMessageComponent)) for (const error of errors.filter(e => e.anchor === row)) records.push(error.record);
     }
     return records;
@@ -134,7 +153,7 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     const records = readRows();
     const projected = conversation(records);
     const components = projected.map(s => {
-      if (s.kind === 'prompt') return framedSource('prompt', s.id, s.text, handles.get(s.id));
+      if (s.kind === 'prompt') return framedSource('prompt', s.id, s.text, promptBody(handles.get(s.id)));
       if (s.kind === 'answer') return framedSource('answer', s.id, s.text, part(handles.get(s.id), 'text'));
       if (s.kind === 'activity') return frame(vertical(s.items.map(item)), { title: 'Agent activity', color: colors.activity });
       if (s.kind === 'exchange') return item(s);
@@ -179,37 +198,4 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       tui.requestRender();
     },
   };
-}
-
-// Known envelopes only; foreign payloads retain the native renderer.
-export function exchangeMessage(m) {
-  const d = m.details;
-  if (!d || typeof d !== 'object') return;
-  const text = m.customType === 'subagent_ping' && typeof d.message === 'string' ? d.message : sourceText(m.content);
-  let peer, headline;
-  if (['subagent_result', 'subagent_ping'].includes(m.customType) && typeof d.name === 'string') {
-    peer = d.name; headline = `I have received message from ${peer}`;
-  } else if (m.customType === 'subagent_supervisor_request' && typeof d.agent === 'string'
-    && [undefined, 'need_decision', 'interview_request', 'progress_update'].includes(d.reason)
-    && ['id', 'requestId', 'runId', 'requestBody', 'replyHint', 'childTarget'].every(k => d[k] === undefined || typeof d[k] === 'string')
-    && (d.expectsReply === undefined || typeof d.expectsReply === 'boolean')) {
-    peer = d.agent; headline = `${peer} ${d.reason === 'progress_update' ? 'sent a progress update' : d.reason === 'interview_request' ? 'asks for structured answers' : 'needs a decision'}`;
-  } else if (m.customType === 'subagent_control_notice' && typeof d.event?.agent === 'string' && ['needs_attention', 'active_long_running'].includes(d.event.type)) {
-    peer = d.event.agent; headline = `${peer} ${d.event.type.replaceAll('_', ' ')}`;
-  } else if (m.customType === 'subagent-notify' && d.runs?.length === 1 && typeof d.runs[0]?.agent === 'string' && ['completed', 'failed', 'paused', 'stopped'].includes(d.runs[0].status)) {
-    peer = d.runs[0].agent; headline = `${peer} ${d.runs[0].status}`;
-  }
-  if (peer && text) return { text, peer, headline };
-}
-
-function exchangeTool(row) {
-  const args = row.args ?? {};
-  const name = row.toolName;
-  const field = name === 'subagent' && args.action === undefined && args.args === undefined ? 'task'
-    : ['subagent_send', 'subagent_resume', 'caller_ping'].includes(name) ? 'message' : undefined;
-  if (!field || typeof args[field] !== 'string') return;
-  const peer = args.name ?? args.agent ?? (name === 'caller_ping' ? 'Parent' : 'Subagent');
-  if (typeof peer !== 'string') return;
-  const status = !row.result ? ' [pending]' : row.result.isError ? ' [failed]' : '';
-  return { peer, text: args[field], headline: `I have sent the message to ${peer}${status}` };
 }
