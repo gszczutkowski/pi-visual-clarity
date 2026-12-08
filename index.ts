@@ -3,24 +3,25 @@ import { fileURLToPath } from 'node:url';
 import { CONFIG_DIR_NAME } from '@earendil-works/pi-coding-agent';
 import { loadConfig } from './src/config.mjs';
 import { PiAdapter } from './src/pi-adapter.mjs';
-import { BranchRuns } from './src/presentation.mjs';
-import { SubagentsAdapter } from './src/subagents-adapter.mjs';
-import { mountTranscript } from './src/ui-bridge.mjs';
-import { renderFooter } from './src/footer.mjs';
+import { BranchRuns } from './src/async-activity/branch-runs.mjs';
+import { SubagentsAdapter } from './src/async-activity/subagents-adapter.mjs';
+import { mountTranscript } from './src/transcript/ui-bridge.mjs';
+import { renderFooter } from './src/footer/render-footer.mjs';
+import { QuotaMonitor } from './src/footer/quota.mjs';
 import { mountNavigation } from './src/editor.mjs';
-import { AsyncView } from './src/async-view.mjs';
+import { AsyncView } from './src/async-activity/async-view.mjs';
 import { activateDiagnostics } from './src/diagnostics.mjs';
 
 // Composition/lifecycle only. No session writes, model hooks or pi-subagents settings changes.
 export default function visualClarity(pi) {
-  let ctx, config, data, observer, bridge, panel, diagnostics, unmountEditor, disposed = true;
+  let ctx, config, data, observer, bridge, panel, diagnostics, unmountEditor, quota, disposed = true;
   const store = new BranchRuns();
   const changed = () => panel?.update(store);
   function dispose() {
     if (disposed) return; disposed = true;
-    diagnostics?.dispose(); observer?.dispose(); panel?.dispose(); bridge?.dispose(); unmountEditor?.();
+    quota?.dispose(); diagnostics?.dispose(); observer?.dispose(); panel?.dispose(); bridge?.dispose(); unmountEditor?.();
     if (ctx?.mode === 'tui') { ctx.ui.setWidget('pi-visual-clarity.async', undefined); if (config?.footer) ctx.ui.setFooter(undefined); }
-    diagnostics = observer = panel = bridge = unmountEditor = undefined;
+    quota = diagnostics = observer = panel = bridge = unmountEditor = undefined;
   }
   function bindBranch(context) {
     observer?.dispose(); bridge?.dispose();
@@ -54,8 +55,12 @@ export default function visualClarity(pi) {
     };
     if (config.footer) ctx.ui.setFooter((tui, _theme, provider) => {
       connect(tui);
-      const off = provider.onBranchChange(() => tui.requestRender());
-      return { render: width => renderFooter(data.facts(provider), width).lines, invalidate() {}, dispose: off };
+      quota?.dispose();
+      quota = new QuotaMonitor(() => tui.requestRender());
+      quota.update(ctx);
+      const monitor = quota, off = provider.onBranchChange(() => tui.requestRender());
+      return { render: width => renderFooter({ ...data.facts(provider), quota: monitor.facts(ctx.model) }, width).lines,
+        invalidate() {}, dispose() { monitor.dispose(); off(); } };
     });
     if (config.asyncActivity.enabled || (config.transcript || config.promptNavigation) && !config.footer) ctx.ui.setWidget('pi-visual-clarity.async', tui => {
       connect(tui);
@@ -78,7 +83,10 @@ export default function visualClarity(pi) {
   });
   pi.on('agent_settled', (_event, context) => {
     if (disposed) return;
-    bridge?.setBusy(false); data.reset(context);
+    bridge?.setBusy(false); data.reset(context); quota?.update(context);
+  });
+  pi.on('model_select', (_event, context) => {
+    if (!disposed) { ctx = context; data.reset(context); quota?.update(context); }
   });
   pi.on('tool_call', (event, context) => {
     if (disposed || event.parentToolCallId || event.toolName !== 'subagent') return;
@@ -87,7 +95,7 @@ export default function visualClarity(pi) {
   });
   for (const name of ['tool_execution_update', 'tool_execution_end']) pi.on(name, event => {
     if (disposed || event.parentToolCallId || event.toolName !== 'subagent') return;
-    observer?.observe({ toolCallId: event.toolCallId, details: (event.partialResult ?? event.result)?.details }, data.toolCalls);
+    observer?.observe({ toolCallId: event.toolCallId, args: event.args, details: (event.partialResult ?? event.result)?.details }, data.toolCalls);
   });
   pi.on('message_end', event => {
     if (!disposed && event.message.role === 'custom' && event.message.customType === 'subagent-notify') observer?.observe({ notification: true, details: event.message.details }, data.toolCalls);

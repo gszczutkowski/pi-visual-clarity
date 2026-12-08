@@ -1,8 +1,8 @@
 import { Container, Text, visibleWidth, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
 
-export const isImageLine = line => /\x1b(?:_G|\]1337;File=)/.test(line);
-export const COPY = '󰆏', COPIED = '';
-export const ink = (code, text) => `\x1b[38;2;${code}m${text}\x1b[0m`;
+const isImageLine = line => /\x1b(?:_G|\]1337;File=)/.test(line);
+const COPY = '󰆏', COPIED = '';
+const ink = (code, text) => `\x1b[38;2;${code}m${text}\x1b[0m`;
 export const colors = { prompt: '100;170;225', answer: '88;165;104', activity: '167;139;202', exchange: '211;161;66', error: '220;72;72' };
 export const plain = text => new Text(text, 0, 0);
 export function vertical(children) { const result = new Container(); children.forEach(c => result.addChild(c)); return result; }
@@ -23,7 +23,10 @@ export function frame(child, { title, color = colors.activity, source, copy, fee
       if (source && copy && visibleWidth(label) + visibleWidth(icon) + 3 <= outer) {
         copyX = 1 + visibleWidth(label); label += `${icon} `;
       }
-      label = truncateToWidth(label + suffix, outer - 2, '');
+      const tail = suffix ? ` ${suffix} ─` : '';
+      label = tail && visibleWidth(label + tail) + 1 <= outer - 2
+        ? label + '─'.repeat(outer - 2 - visibleWidth(label + tail)) + tail
+        : truncateToWidth(label + suffix, outer - 2, '');
       return [ink(color, `╭${label}${'─'.repeat(Math.max(0, outer - 2 - visibleWidth(label)))}╮`),
         ...body.map(line => {
           if (isImageLine(line)) return line; // Image transports must start at their native column.

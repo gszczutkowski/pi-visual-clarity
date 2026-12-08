@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BranchRuns } from '../src/presentation.mjs';
-import { runFields, SubagentsAdapter, snapshotRows } from '../src/subagents-adapter.mjs';
-import { AsyncView, stateLabel, prepareRows } from '../src/async-view.mjs';
+import { BranchRuns } from '../src/async-activity/branch-runs.mjs';
+import { runFields, SubagentsAdapter, snapshotRows } from '../src/async-activity/subagents-adapter.mjs';
+import { AsyncView, stateLabel, prepareRows } from '../src/async-activity/async-view.mjs';
 import { bus } from './helpers.mjs';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function fixture() {
@@ -51,6 +51,58 @@ test('coordinator state is its OWN state, not the single child; native result ID
   store.merge(snapshotRows(snapshot, store.anchors).rows);
   assert.equal(store.runs.size, 2); assert.equal(store.runs.has('root/child-id'), false); assert.ok(store.runs.has('child-id'));
   adapter.dispose();
+});
+test('sparse terminal notification cannot freeze a UUID label or unknown role over snapshot metadata', () => {
+  const store = new BranchRuns(); store.reset({}, ['run']);
+  const adapter = new SubagentsAdapter(bus(), store, () => {});
+  adapter.observe({ notification: true, details: { runs: [{ runId: 'run', status: 'completed', durationMs: 189000 }] } }, new Set());
+  store.merge(snapshotRows({ kind: 'pi-subagents.async-status-snapshot', version: 1, runs: [{ id: 'run', kind: 'subagent', children: [
+    { id: 'step:0', kind: 'step', agent: 'reviewer', label: 'Przegląd', state: 'complete', model: 'p/model', thinking: 'high', activity: { turnCount: 4 } },
+  ] }] }, store.anchors, store.runs).rows);
+  const row = store.runs.get('run');
+  assert.equal(row.label, 'Przegląd'); assert.equal(row.role, 'reviewer');
+  assert.equal(row.executionState, 'completed'); assert.equal(row.durationMs, 189000);
+  assert.match(prepareRows(store.runs)[0].text, /Przegląd · requested p\/model · high · 4 turns · 189s/);
+  assert.deepEqual(store.counts(), { features: 0, steps: 1, done: 1, incomplete: false });
+  adapter.dispose();
+});
+test('launch coordinator survives an untyped snapshot wrapper and keeps its real child', () => {
+  const store = new BranchRuns(); store.reset({});
+  const adapter = new SubagentsAdapter(bus(), store, () => {});
+  adapter.observe({ toolCallId: 'call', args: { agent: 'coordinator', task: 'Logowanie', planTask: { taskId: 'F1' } }, details: { asyncId: 'feature', mode: 'single', results: [] } }, new Set(['call']));
+  store.merge(snapshotRows({ kind: 'pi-subagents.async-status-snapshot', version: 1, runs: [{ id: 'feature', kind: 'subagent', label: 'coordinator', state: 'running', children: [
+    { id: 'worker-id', kind: 'step', agent: 'worker', label: 'Implementacja', state: 'failed' },
+  ] }] }, store.anchors, store.runs).rows);
+  assert.deepEqual(store.counts(), { features: 1, steps: 1, done: 0, incomplete: false });
+  assert.equal(store.runs.get('feature').executionState, 'running');
+  assert.equal(store.runs.get('feature').featureId, 'F1');
+  const rows = prepareRows(store.runs);
+  assert.equal(rows[0].text, '󰒍 Logowanie'); assert.match(rows[1].text, /^└─ 󰢻 Implementacja/);
+  adapter.dispose();
+});
+test('parallel launch metadata follows stable result indices rather than completion order', () => {
+  const store = new BranchRuns(); store.reset({});
+  const adapter = new SubagentsAdapter(bus(), store, () => {});
+  adapter.observe({ toolCallId: 'call', args: { tasks: [
+    { agent: 'worker', task: 'Implementation', model: 'p/worker' },
+    { agent: 'reviewer', task: 'Review', model: 'p/reviewer' },
+  ] }, details: { runId: 'group', mode: 'parallel', results: [{ index: 1, agent: 'reviewer' }, { index: 0, agent: 'worker' }] } }, new Set(['call']));
+  assert.equal(store.runs.get('group/step:1').label, 'Review');
+  assert.equal(store.runs.get('group/step:1').requestedModel, 'p/reviewer');
+  assert.equal(store.runs.get('group/step:0').label, 'Implementation');
+  assert.equal(store.runs.size, 2);
+  adapter.dispose();
+});
+test('async counters are right aligned while header controls remain visible at narrow widths', () => {
+  const view = new AsyncView({ terminal: { rows: 20 }, requestRender() {} }, { reducedMotion: true });
+  view.update(fixture());
+  assert.match(view.render(100)[0], /Async activity 󰁝 󰁅 ─+ features 2 · steps 6 · 3\/6 done ─╮/);
+  assert.match(view.render(30)[0], /Async activity 󰁝 󰁅/);
+  view.dispose();
+});
+test('saved progress duration is retained without inventing unknown metrics', () => {
+  const row = runFields({ progressSummary: { durationMs: 48000 } }, 'run');
+  assert.equal(row.durationMs, 48000); assert.equal(row.turns, undefined); assert.equal(row.tokens, undefined);
 });
 test('RPC subscribes before emit, coalesces invalidations, trailing read, ignores stale response, no idle polling', async () => {
   const events = bus(), store = new BranchRuns(); store.reset({ sessionId: 's', leaf: 'left' }, ['left']);

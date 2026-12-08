@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import visualClarity from '../index.ts';
+import manifest from '../package.json' with { type: 'json' };
 import { UserMessageComponent, AssistantMessageComponent } from '@earendil-works/pi-coding-agent';
 import { harness, message, bus } from './helpers.mjs';
+
+const [entry] = manifest.pi.extensions;
+const { default: visualClarity } = await import(new URL(`../${entry}`, import.meta.url));
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function setup() {
   const h = harness(), events = bus(), handlers = new Map(), commands = new Map();
@@ -48,6 +51,36 @@ test('10 sibling branch switches + 10 simulated reload lifecycles: no row leaks,
   assert.equal(h.chat.render, native); assert.equal(h.events.listeners.size, 1);
   await h.commands.get('clarity').handler('on', h.ctx); await flush();
   h.handlers.get('session_shutdown')({}, h.ctx); h.server(); assert.equal(h.events.listeners.size, 0);
+});
+test('live tool updates carry launch labels and model requests into Async activity', async () => {
+  const h = setup(); h.handlers.get('session_start')({}, h.ctx); await flush();
+  h.handlers.get('tool_execution_update')({ toolName: 'subagent', toolCallId: 'left-tool', args: {
+    agent: 'worker', sessionName: 'Live implementation', model: 'p/model', thinking: 'high',
+  }, partialResult: { details: { asyncId: 'live-run', mode: 'single', results: [] } } });
+  const panel = h.widget.render(160).join('\n');
+  assert.match(panel, /Live implementation · requested p\/model · high/);
+  assert.doesNotMatch(panel, /󰢻 live-run/);
+  h.handlers.get('session_shutdown')({}, h.ctx); h.server();
+});
+test('footer account limits follow model selection and clarity off aborts outstanding fetches', async t => {
+  const h = setup(); let calls = 0, pendingSignal;
+  h.ctx.model = { provider: 'openai-codex', id: 'gpt-fixture' };
+  h.ctx.modelRegistry = { isUsingOAuth: () => true, getApiKeyAndHeaders: async () => ({ ok: true, apiKey: 'fixture' }) };
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    calls++;
+    if (url.includes('chatgpt')) return { ok: true, json: async () => ({ rate_limit: { secondary_window: { used_percent: 34, limit_window_seconds: 604800, reset_at: Date.now() / 1000 + 7200 } } }) };
+    pendingSignal = opts.signal;
+    return new Promise((_resolve, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+  });
+  h.handlers.get('session_start')({}, h.ctx); await flush();
+  assert.match(h.footer.render(300).join('\n'), /Codex 7d0h .*34%/);
+  h.handlers.get('agent_settled')({}, h.ctx); await flush(); assert.equal(calls, 1);
+  h.ctx.model = { provider: 'anthropic', id: 'claude-fixture' };
+  h.handlers.get('model_select')({}, h.ctx); await flush();
+  const footer = h.footer.render(300).join('\n');
+  assert.match(footer, /Claude unavailable/); assert.doesNotMatch(footer, /Codex/);
+  await h.commands.get('clarity').handler('off', h.ctx); await flush();
+  assert.equal(pendingSignal.aborted, true); assert.equal(h.footer, undefined); h.server();
 });
 test('idle/hidden observation for 5 seconds: zero periodic RPC reads and zero animation ticks', async () => {
   const h = setup(); h.branch('left'); h.handlers.get('session_start')({}, h.ctx); await flush();

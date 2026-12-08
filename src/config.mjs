@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-export const defaults = Object.freeze({ enabled: true, transcript: true, footer: true, promptNavigation: true,
+const defaults = Object.freeze({ enabled: true, transcript: true, footer: true, promptNavigation: true,
   asyncActivity: Object.freeze({ enabled: true, reducedMotion: false }), diagnostics: Object.freeze({ enabled: false }) });
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 function validate(value, schema = defaults, prefix = '') {

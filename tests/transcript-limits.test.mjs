@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AssistantMessageComponent } from '@earendil-works/pi-coding-agent';
 import { harness, message } from './helpers.mjs';
-import { mountTranscript } from '../src/ui-bridge.mjs';
+import { mountTranscript } from '../src/transcript/ui-bridge.mjs';
 const call = { type: 'toolCall', id: 'tool', name: 'read', arguments: {} };
 test('error chronology survives further text in the SAME streamed native row, starts collapsed even with global expansion', () => {
   const h = harness(); h.expand(true);

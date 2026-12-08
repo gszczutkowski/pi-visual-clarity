@@ -1,10 +1,10 @@
-# Physical terminal acceptance — NOT RUN
+# Physical terminal acceptance
 
-These checks require the operator's terminal. Automated mouse-event calls, mocked clipboard transports, in-memory branches and simulated reloads do **not** prove these results.
+**Status: not verified.** These checks require the target terminal. Automated mouse events, mocked clipboard transports, in-memory branches and simulated reloads do **not** replace them. See [automated verification](../README.md#verification) for the checks that do not require a Pi session.
 
 ## Authorization prerequisite
 
-Before any launch, obtain a separate affirmative approval for the local non-npm extension **`E:/Repositories/pi-visual-clarity/index.ts`**, source checkout **`E:/Repositories/pi-visual-clarity`**. It executes code with the current user's permissions and can access private process data. Approval to implement it is not approval to load it. No launch, installation, auto-discovery copy/link or global settings edit has been performed.
+Before any launch, obtain a separate affirmative approval for the local non-npm extension **`E:/Repositories/pi-visual-clarity/index.ts`**, source checkout **`E:/Repositories/pi-visual-clarity`**. It executes code with the current user's permissions and can access private process data. Approval to implement it is not approval to load it.
 
 ## First gate: transcript and copy (run before further visual acceptance)
 
@@ -16,12 +16,13 @@ Before any launch, obtain a separate affirmative approval for the local non-npm 
 6. Paste into an independent plain-text editor. Expected: complete original prompt, including Markdown and indentation, without borders/title/soft wrapping. Do not send pasted private text back to the model.
 7. Scroll to older transcript content. Expected: ordinary scroll and native selection remain usable.
 8. Resize the same window to approximately 120 columns, then narrow it again. Expected: complete content exactly once, native links/images/click targets aligned; neither footer line wraps while a fitting variant exists.
-9. Click the answer's copy control after scrolling/resizing. Expected: the corresponding answer's full source, not a screen slice, can be pasted and compared as in step 6.
-10. Press Ctrl+O (or the operator's `app.tools.expand` binding). Expected: every tool/message group follows native global expansion, resetting local overrides; an individual fullscreen click toggles just its own group.
-11. Run `/clarity off`. Expected: original native transcript/footer restored without duplicated rows, editor focus and draft retained.
-12. Run `/clarity on`. Expected: one set of frames/controls, no duplicate capture or animation.
-13. Run `/reload` ten times, waiting for each to finish. Expected: native reload/resume notices remain separate; no disappearing text, duplicate frames, editor-state loss or increasing background activity.
-14. Quit normally with `/quit`. Expected: terminal input is restored and Pi exits without an orphan timer.
+9. Click the answer's copy control after scrolling/resizing. Expected: the clipboard contains the corresponding answer's full source, not a screen slice.
+10. Paste the answer into the independent plain-text editor. Expected: it matches the full answer source, including Markdown indentation and internal blank lines.
+11. Press Ctrl+O (or the operator's `app.tools.expand` binding). Expected: every tool/message group follows native global expansion, resetting local overrides; an individual fullscreen click toggles just its own group.
+12. Run `/clarity off`. Expected: original native transcript/footer restored without duplicated rows, editor focus and draft retained.
+13. Run `/clarity on`. Expected: one set of frames/controls, no duplicate capture or animation.
+14. Run `/reload` ten times, waiting for each to finish. Expected: native reload/resume notices remain separate; no disappearing text, duplicate frames, editor-state loss or increasing background activity.
+15. Quit normally with `/quit`. Expected: terminal input is restored and Pi exits without an orphan timer.
 
 A fallback/unsupported-layout warning, wrong copy or lost content **fails this gate**. Do not label it passed because native rendering still works.
 

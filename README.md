@@ -2,7 +2,9 @@
 
 Read-only conversation presentation for **Pi 1.8.0**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
 
-**Status: implemented and component-tested; physical target-terminal acceptance is pending.** No local extension has been installed, enabled or loaded in Pi during development. A native fallback is safety, not a passed acceptance gate.
+**Status: implemented and component-tested; physical target-terminal acceptance is pending.** A native fallback does not pass acceptance.
+
+Project docs: [architecture and footer layouts](docs/architecture.md) · [transcript and editor](docs/activity-and-editor.md) · [Async activity](docs/subagent-activity.md) · [terminal acceptance](docs/terminal-acceptance.md).
 
 ## Installation and safety
 
@@ -30,7 +32,7 @@ cd /path/to/pi-visual-clarity
 pi -e ./index.ts
 ```
 
-This temporary launch does not install the package or edit settings. Follow [terminal acceptance](docs/terminal-acceptance.md), recording Pi's **regular/fullscreen input mode separately from window dimensions**. The first transcript/copy prototype remains gated on that physical check.
+This temporary launch does not install the package or edit settings. For [terminal acceptance](docs/terminal-acceptance.md), record Pi's **regular/fullscreen input mode separately from window dimensions**.
 
 ## Controls
 
@@ -45,7 +47,7 @@ This temporary launch does not install the package or edit settings. Follow [ter
 | Async visibility | `/clarity activity hide`, `/clarity activity show` |
 | Separate recorded facts | `/clarity activity details` |
 
-Regular mode leaves the mouse to the terminal; use commands/native keys there. Copy reads the full source, not rendered or scrolled lines. `` requires a confirmed native clipboard write **and matching read-back**. A host clipboard fallback (including OSC 52) is reported as unconfirmed, without a success glyph. Clipboard transports are not tested by the unit suite.
+Regular mode leaves the mouse to the terminal; use commands/native keys there. Copy reads the full source, not rendered or scrolled lines. `` requires a confirmed native clipboard write **and matching read-back**. Prompt and answer feedback resets on the next copy, source change or unmount. A host clipboard fallback (including OSC 52) is reported as unconfirmed, without a success glyph. Clipboard transports are not tested by the unit suite.
 
 ## Configuration
 
@@ -68,7 +70,7 @@ To persistently disable the extension, set `enabled: false` in its base configur
 
 ## Presentation
 
-- `User prompt`, rounded purple `Agent activity`, green `Agent answer`.
+- `User prompt` without the native gray message background, rounded purple `Agent activity`, green `Agent answer`. Native Markdown formatting is retained; disabling the extension restores the original prompt background.
 - An intermediate green answer moves to its chronological activity position when work continues; the final answer is not a copy of that update.
 - Native tools/results, failures, Markdown, notices and meaningful internal blank lines remain. Notice boundaries split activity rather than being reordered.
 - The first untitled tool group **per activity frame** uses `Agent research`; later untitled groups use `AI tools`. Saved visible headings survive replay. No `Thinking...` is generated; hidden/redacted reasoning is not reconstructed.
@@ -77,9 +79,33 @@ To persistently disable the extension, set `enabled: false` in its base configur
 
 ### Footer facts and narrowing
 
-The two lines are independently measured in terminal cells. Select the first fitting variant **full → a → b → c → d → e → f** from the specification. Below f, clip with an ellipsis, retaining the branch first when it can fit; this is the documented implementation policy for the previously open clipping case.
+The footer measures both lines in terminal cells and uses the first fitting variant in the [layout table](docs/architecture.md#footer-layout). Below variant f, it clips with an ellipsis and retains the branch when it fits alongside the directory prefix.
 
-Runtime sources: cwd from Pi context; Git branch from Pi footer provider; selected model ID and thinking level from Pi context; input/output from current-branch assistant `usage.input`/`usage.output` (not cache totals, subagent totals or account quota); context percentage from `getContextUsage().percent`. Unknown values are omitted, not zero. Quota percentage/window/reset duration are supported as explicit test facts only: no runtime source is asserted and no account/network request is made. Reduced motion is an explicit config boolean; there is no speculative OS preference probe.
+Footer alerts use red for `high`/`xhigh` thinking; context usage is orange at 40–<80% and red at ≥80%; the account-usage bar and percentage are orange at 50–<80% and red at ≥80%. Compact variants retain the same thresholds for visible fields. Provider labels, reset countdowns and separators remain uncolored.
+
+Runtime sources: cwd from Pi context; Git branch from Pi footer provider; selected model ID and thinking level from Pi context; input/output from current-branch assistant `usage.input`/`usage.output` (not cache totals, subagent totals or account quota); context percentage from `getContextUsage().percent`. Unknown values are omitted, not zero. Reduced motion is an explicit config boolean; there is no speculative OS preference probe.
+
+### Account limits: Codex, Claude and Kiro
+
+When the footer is enabled, it fetches account limits for the **currently selected provider** using Pi's existing request-time authentication (including Pi-managed token refresh). No additional login, dependency, credential-file reads, disk cache or response/credential logging is added. Disable `footer` or use `/clarity off` to stop these requests.
+
+| Pi provider ID | Source | Displayed limit |
+| --- | --- | --- |
+| `openai-codex` | `https://chatgpt.com/backend-api/wham/usage` | Weekly account window when present; otherwise the primary/secondary available window. OAuth required. |
+| `anthropic` | `https://api.anthropic.com/api/oauth/usage` | `seven_day` account utilization, falling back to `five_hour`. OAuth required; API-key billing is not a subscription limit. |
+| `kiro` | `https://management.<region>.kiro.dev/Get-Usage-Limits` | Monthly `CREDIT` usage divided by its limit, using precision fields when provided. Region/profile come from the selected Kiro model; a missing profile is resolved through the same regional management service. OAuth and Kiro API keys are supported. |
+
+Example at full width:
+
+```text
+ gpt-6.1-sol •  medium • 󰕒 228.5k • 󰇚 3.2k • 󰈸 6.9% • Codex 7d0h [▰▰▰▱▱▱▱▱] 34% • 󰑐 1d18h
+```
+
+The bar is **used**, not remaining, account allowance; `󰑐` is time until the service-reported reset. Kiro displays `monthly`, not a fabricated fixed 30-day window, and its credits are not tokens. The footer shows one account-wide window, not every short/model-specific/bonus/overage allowance. It does not infer a subscription reset from token counters.
+
+Requests run on footer mount/model selection and then at most once per five minutes per mounted monitor (longer if HTTP 429 supplies `Retry-After`); turns reuse that interval. A one-minute timer updates the countdown; rendering itself performs no I/O. Requests time out after ten seconds, reject redirects and use fixed service domains. Model switches and teardown abort outstanding requests; old results cannot appear under a different model. Reload/branch remount creates a new monitor and can fetch immediately. Failed, stale, expired or inaccessible limits show `<provider> unavailable` rather than `0%`; unsupported providers omit this field. Unknown reset times are omitted. Narrow terminals retain the existing compact-layout rules, which can hide the bar or the whole quota field.
+
+Endpoint/schema behavior is component-tested with synthetic responses, **not accepted against live accounts**. These account endpoints may change or reject the scopes issued by a particular login; proxy/custom-provider aliases are not automatically treated as one of these provider IDs.
 
 ## Optional pi-subagents panel
 
@@ -87,7 +113,7 @@ The adapter issues only `ping` and `status`, subscribes before sending/reading, 
 
 Root admission requires native launch IDs on the current Pi branch. Confirmed descendants can then be admitted. Labels/prompts and Fleet display keys never join runs. Sparse snapshots do not erase richer terminal evidence. Execution, structured work outcome, acceptance and requested/actual model remain separate. Only enumerated structured status + summary/reason is recognized as an outcome; prose, an exit code and an acceptance ledger do not prove one. Actual model needs `resolvedModel` or that child's own assistant reply; a launch model is labeled `requested`.
 
-Recovery uses branch tool results, `custom_message` notifications and typed nested child summaries. Orphan notifications without a branch launch anchor are deliberately omitted, not imported from a sibling branch. Bounded/missing evidence is marked with `+` and lower-bound text. No unreferenced artifacts or other sessions are read. File-only result evidence absent from the public projection remains unknown.
+Recovery uses branch tool results, their matching launch arguments, `custom_message` notifications and typed nested child summaries. Launch metadata supplies names, roles, feature IDs and requested models even for empty async receipts; native IDs, not matching task text, bind that metadata. Sparse terminal notifications cannot replace a known name with a UUID or prevent later snapshot enrichment. Known coordinator roles survive untyped snapshot wrappers; child states never replace the coordinator's own state. The header keeps counters right-aligned when space permits. Orphan notifications without a branch launch anchor are deliberately omitted, not imported from a sibling branch. Bounded/missing evidence is marked with `+` and lower-bound text. No unreferenced artifacts or other sessions are read. File-only result evidence absent from the public projection remains unknown.
 
 To make this the only automatic panel, the operator may manually merge these **top-level** keys into `<active Pi agent directory>/extensions/subagent/config.json`, preserving other keys, then reload:
 
@@ -99,7 +125,7 @@ This extension never changes either setting or hides another extension's widget.
 
 ## Private diagnostics (off by default)
 
-While disabled: **no console hooks, diagnostic I/O, directories, files or diagnostic timers**. When explicitly enabled, mirror only `console.warn/error`, forwarding original calls once with their original receiver/arguments. UTC timestamp, PID, all formatted arguments and Error system fields go to:
+While disabled: **no console hooks, diagnostic I/O, directories, files or diagnostic timers**. When explicitly enabled, mirror only `console.warn/error`, forwarding original calls once with their original receiver/arguments. Each record includes UTC timestamp, PID, level, all formatted arguments and available Error fields (`message`, `stack`, `code`, `errno`, `syscall`, `path`). Terminal control sequences are stripped from the diagnostic copy only. Logs go to:
 
 ```text
 <Pi getAgentDir()>/diagnostics/pi-visual-clarity/pi-<pid>-<process-start>.log
@@ -118,7 +144,7 @@ npm run check
 
 Node 24+. Tests resolve installed host packages using `npm root -g`; set `PI_TEST_HOST` to the installed `pi-coding-agent` directory if necessary. No dependency installation, Pi session launch, credentials, agents or real clipboard access are required. Temporary test data stays in unique `tests/.tmp/` directories and is removed by its owning fixture.
 
-`npm run check` is a syntax check, **not** a TypeScript typecheck. The test suite includes native Pi components, a real in-memory SessionManager sibling tree, JSON-restored transcript components, module alias identity under installed Jiti, simulated runtime replacement, bounded diagnostics and concurrent Node writers. See [criteria/evidence](docs/acceptance.md) and [physical procedure](docs/terminal-acceptance.md).
+`npm run check` is a syntax check, **not** a TypeScript typecheck. The test suite covers native transcript and editor components, a real in-memory SessionManager sibling tree, replay and sparse/stale observer replies, simulated runtime replacement, bounded diagnostics and concurrent Node writers. For mouse, clipboard and actual reload behavior, see [physical terminal acceptance](docs/terminal-acceptance.md).
 
 ## Versioning and releases
 
@@ -138,9 +164,19 @@ The tag workflow repeats CI, verifies the tag matches `package.json` and has a c
 
 ## Compatibility limits / outstanding decision
 
-- Full transcript and editor geometry use guarded private **Pi 1.8.0** seams. Other versions/layouts or foreign owners retain their native view and report the limitation; that fallback does not satisfy the target prototype.
+- Full transcript and editor geometry use guarded private **Pi 1.8.0** seams. Unsupported layouts and foreign owners retain their existing view; that fallback does not pass target-terminal acceptance.
 - A physical Pi session, Windows Terminal mouse/focus, clipboard paste, font/image/link placement, resize and actual `/reload` have **not** been accepted. Component and mocked lifecycle tests are not substitutes.
 - Interrupted/failed/truncated partial answers keep their **native rendering**, preserving content/error notices. Whether to put them in a labeled green interrupted-answer frame is an operator decision still open.
 - Counters describe observed execution only, not project acceptance or a complete archive. No optional metric is manufactured. The implementation retains one branch in RAM and renders its components; unlimited-history memory/latency has no constant-memory guarantee or measured benchmark.
 
-Modules: `pi-adapter` acquires public Pi data; `subagents-adapter` owns observer envelopes/identity; `presentation` is a Pi-free projection/store; `ui-bridge` owns native transcript access; `frames`, `footer`, `async-view` render; `editor` contains the guarded native editor decorator; `config` and `diagnostics` are independent; `index.ts` composes lifecycle/disposal.
+## Code layout
+
+Pi loads the default export of [`index.ts`](index.ts) via `package.json` → `pi.extensions`. This entry registers events and `/clarity`, mounts the enabled features and disposes them. Files under `src/` are implementation details, not a public JavaScript API.
+
+| Feature | Where to make a change |
+| --- | --- |
+| Transcript | [`src/transcript/`](src/transcript/) — `ui-bridge.mjs` reads native rows and installs rendering; `subagent-exchanges.mjs` recognizes subagent messages, tools and replies; `conversation.mjs` groups local records without Pi or TUI dependencies; `clipboard.mjs` handles copy. |
+| Async activity panel | [`src/async-activity/`](src/async-activity/) — `subagents-adapter.mjs` normalizes observer and branch evidence, `branch-runs.mjs` merges it within a branch, and `async-view.mjs` renders the resulting rows. The panel does not depend on the transcript. |
+| Footer | [`src/footer/`](src/footer/) — `quota.mjs` acquires account facts; `render-footer.mjs` chooses a layout from facts without fetching anything. |
+
+Small standalone modules stay in `src/`: `pi-adapter.mjs` reads host data, `frames.mjs` supplies shared rendering, `editor.mjs` decorates the native editor, and `config.mjs` and `diagnostics.mjs` own configuration and opt-in logging.

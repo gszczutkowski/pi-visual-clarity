@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import { PiAdapter } from '../src/pi-adapter.mjs';
-import { BranchRuns } from '../src/presentation.mjs';
-import { SubagentsAdapter, snapshotRows } from '../src/subagents-adapter.mjs';
+import { BranchRuns } from '../src/async-activity/branch-runs.mjs';
+import { SubagentsAdapter, snapshotRows } from '../src/async-activity/subagents-adapter.mjs';
 import { bus, message } from './helpers.mjs';
 
 test('real Pi in-memory SessionManager sibling tree: identical labels, custom_message replay, no history/context mutation', () => {
@@ -34,6 +34,22 @@ test('real Pi in-memory SessionManager sibling tree: identical labels, custom_me
     assert.deepEqual(sm.buildSessionContext(), contextBefore);
   }
   assert.deepEqual(sm.getEntries(), before);
+});
+test('branch replay retains launch names, requested models and coordinator identity from empty receipts', () => {
+  const sm = SessionManager.inMemory(process.cwd());
+  sm.appendMessage(message('Delegating', [{ type: 'toolCall', id: 'call', name: 'subagent', arguments: {
+    agent: 'coordinator', task: 'Eksport raportów', model: 'p/model', thinking: 'high', planTask: { taskId: 'F2' },
+  } }]));
+  sm.appendMessage({ role: 'toolResult', toolName: 'subagent', toolCallId: 'call', content: [], timestamp: 2, isError: false, details: { asyncId: 'run', mode: 'single', results: [] } });
+  sm.appendCustomMessageEntry('subagent-notify', 'Finished', true, { runs: [{ runId: 'run', agent: 'coordinator', status: 'completed' }] });
+  const data = new PiAdapter({ sessionManager: sm }), store = new BranchRuns(); store.reset(data.scope);
+  const adapter = new SubagentsAdapter(bus(), store, () => {});
+  for (const envelope of data.envelopes) adapter.observe(envelope, data.toolCalls);
+  const row = store.runs.get('run');
+  assert.equal(row.label, 'Eksport raportów'); assert.equal(row.requestedModel, 'p/model');
+  assert.equal(row.model, undefined); assert.equal(row.thinking, 'high'); assert.equal(row.featureId, 'F2');
+  assert.deepEqual(store.counts(), { features: 1, steps: 0, done: 0, incomplete: false });
+  adapter.dispose();
 });
 test('run-scoped nested foreground history reconstructs real parent links and native IDs without files', () => {
   const store = new BranchRuns(); store.reset({});
