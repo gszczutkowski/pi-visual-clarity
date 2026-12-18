@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.3.1]
+
+- Avoid a transcript crash when a subagent exchange lacks the newer display body, falling back to its original message text (including older module output retained across reloads).
+
 ## [0.3.0]
 
 - Support Pi 1.10.0 transcript rendering and in-place editor navigation alongside Pi 1.8.0; retain version, layout and foreign-owner guards, and test both host versions in CI.

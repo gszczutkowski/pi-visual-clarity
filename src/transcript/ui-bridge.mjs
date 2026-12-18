@@ -193,7 +193,7 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     }
     if (r.kind === 'exchange') {
       // Recognized text exchanges have one disclosure owner, not a nested native toggle.
-      const content = vertical([new Spacer(1), plain(stripTerminalSequences(r.body)),
+      const content = vertical([new Spacer(1), plain(stripTerminalSequences(r.body ?? r.text)),
         ...(r.resultText ? [new Spacer(1), plain('Result:'), plain(stripTerminalSequences(r.resultText))] : [])]);
       const body = heading(r.headline, true, () => expanded(r.id), () => toggle(r.id), content, '176;176;176');
       return frame(body, { title: r.peer, color: colors.exchange, inset: true, source: () => r.text,
