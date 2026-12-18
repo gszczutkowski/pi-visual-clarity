@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.0]
+
 - Support Pi 1.10.0 transcript rendering and in-place editor navigation alongside Pi 1.8.0; retain version, layout and foreign-owner guards, and test both host versions in CI.
 
 - Frame native `Error:` notices and provider failures in red `Error` cards, and `Warning:` notices in dark-yellow `Warning` cards; retain partial answers and full diagnostic text even when tool results are collapsed.
