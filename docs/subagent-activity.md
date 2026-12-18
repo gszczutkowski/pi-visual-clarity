@@ -21,7 +21,7 @@ Example with two features (not a screenshot):
 
 - Header: fixed `Async activity`, local up/down scroll controls `󰁝` / `󰁅`, and counters. Bound the viewport, indicate hidden rows and scroll without changing totals or stealing normal editor navigation.
 - Coordinator: symbol, normal role icon, feature label, then a short outcome explanation if available. No model, thinking, turns, tokens or duration on compact headings.
-- Agent: symbol, tree branch, normal role icon, task label, then ` · `-separated outcome explanation, model name (actual model, falling back to requested; no provider prefix or `requested` label), thinking, `N turns`, `N token`, duration and `acceptance: rejected` when applicable. Omit unavailable fields and their separators; unknown metrics are not zero. Standalone agents need no synthetic coordinator or branch.
+- Agent: symbol, tree branch, normal role icon, task label, then ` · `-separated outcome explanation, model name (actual model, falling back to requested; known provider prefix and `requested` label omitted), thinking, `N turns`, `N token`, duration and `acceptance: rejected` when applicable. Omit unavailable fields and their separators; unknown metrics are not zero. Standalone agents need no synthetic coordinator or branch.
 - `├─`, `└─` and `│` show actual parent/child and sibling relationships, not role order. Icons are Nerd Font glyphs supplied by the view, not API data. Keep textual state and outcome distinct in any details view; glyphs alone are ambiguous.
 
 ## Symbols and their meanings
@@ -87,7 +87,7 @@ The adapters supply local rows to the renderer. These lookup paths describe sour
 | `executionState` | `execution.status`, then `status`, then `state`. Unknown states such as `detached` do not imply completion. |
 | `workOutcome`, explanation | Recognized `structuredOutput.status` plus a non-empty `summary` or `reason`; failed structured output, prose and exit codes do not qualify. |
 | `acceptance` | `acceptance.status` describes the ledger, not the work outcome or process exit. A parent decision is separate evidence (`acceptance.parentDecision`). |
-| `model`, `requestedModel` | Actual model from `resolvedModel` or the agent's own assistant reply. `requestedModel` or launch/snapshot `model` is the display fallback when actual model is unknown. The compact view shows only the model name, omitting the provider prefix; both full values remain in the row data. |
+| `model`, `requestedModel` | Actual model from `resolvedModel` or the agent's own assistant reply. `requestedModel` or launch/snapshot `model` is the display fallback when actual model is unknown. The compact view uses the observed model ID as-is. For requested models it omits the longest prefix that matches a provider and model in Pi's registry, preserving unresolved IDs intact. Both full values remain in the row data. |
 | `thinking`, `turns` | `thinking`; `turnCount`, `activity.turnCount`, `progress.turnCount`, then `usage.turns`. |
 | `tokens` | `tokens.total`, `activity.tokens`, `progress.tokens`, then `usage.input + usage.output` when both are known. |
 | `durationMs` | `durationMs`, then the value in `activity`, `progress` or `progressSummary`, then `endedAt - startedAt` when valid. |

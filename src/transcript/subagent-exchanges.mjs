@@ -18,7 +18,10 @@ export function exchangeMessage(m) {
   } else if (m.customType === 'subagent-notify' && d.runs?.length === 1 && typeof d.runs[0]?.agent === 'string' && ['completed', 'failed', 'paused', 'stopped'].includes(d.runs[0].status)) {
     peer = d.runs[0].agent; headline = `${peer} ${d.runs[0].status}`;
   }
-  if (peer && text) return { text, peer, headline };
+  if (peer && text) return {
+    text: m.customType === 'subagent_supervisor_request' ? d.requestBody ?? text : text,
+    body: text, peer, headline,
+  };
 }
 
 export function exchangeReply(entry) {
@@ -37,13 +40,16 @@ export function exchangeReply(entry) {
   return { text: data.message, body, peer: data.agent, headline: `reply sent to ${data.agent}` };
 }
 
-export function exchangeTool(name, args, result) {
+export function exchangeTool(name, args, result, partial = false) {
   args ??= {};
   const field = name === 'subagent' && args.action === undefined && args.args === undefined ? 'task'
     : ['subagent_send', 'subagent_resume', 'caller_ping'].includes(name) ? 'message' : undefined;
-  if (!field || typeof args[field] !== 'string') return;
+  const content = result?.content;
+  // Preserve native rendering for non-text results (for example images).
+  if (!field || typeof args[field] !== 'string' || content !== undefined &&
+    (!Array.isArray(content) || content.some(block => block?.type !== 'text' || typeof block.text !== 'string'))) return;
   const peer = args.name ?? args.agent ?? (name === 'caller_ping' ? 'Parent' : 'Subagent');
   if (typeof peer !== 'string') return;
-  const status = !result ? ' [pending]' : result.isError ? ' [failed]' : '';
-  return { peer, text: args[field], headline: `I have sent the message to ${peer}${status}` };
+  const status = !result || partial ? ' [pending]' : result.isError ? ' [failed]' : '';
+  return { peer, text: args[field], body: args[field], resultText: sourceText(content), headline: `I have sent the message to ${peer}${status}` };
 }

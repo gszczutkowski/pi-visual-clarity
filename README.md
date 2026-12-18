@@ -111,7 +111,7 @@ Endpoint/schema behavior is component-tested with synthetic responses, **not acc
 
 The adapter issues only `ping` and `status`, subscribes before sending/reading, coalesces advertised invalidations and cancels pending requests on scope changes. There is **no status polling/reconnect loop, no agent launch, directory scan, artifact scraping or age-based dead-process inference**.
 
-Root admission requires native launch IDs on the current Pi branch. Confirmed descendants can then be admitted. Labels/prompts and Fleet display keys never join runs. Sparse snapshots do not erase richer terminal evidence. Execution, structured work outcome, acceptance and requested/actual model remain separate. Only enumerated structured status + summary/reason is recognized as an outcome; prose, an exit code and an acceptance ledger do not prove one. Actual model needs `resolvedModel` or that child's own assistant reply; a launch model is labeled `requested`.
+Root admission requires native launch IDs on the current Pi branch. Confirmed descendants can then be admitted. Labels/prompts and Fleet display keys never join runs. Sparse snapshots do not erase richer terminal evidence. Execution, structured work outcome, acceptance and requested/actual model remain separate. Only enumerated structured status + summary/reason is recognized as an outcome; prose, an exit code and an acceptance ledger do not prove one. Actual model needs `resolvedModel` or that child's own assistant reply. The compact panel falls back to the requested model without a `requested` label. For requested models it strips a provider prefix only when the qualified ID matches the model registry; unresolved names such as `org/model` remain intact.
 
 Recovery uses branch tool results, their matching launch arguments, `custom_message` notifications and typed nested child summaries. Launch metadata supplies names, roles, feature IDs and requested models even for empty async receipts; native IDs, not matching task text, bind that metadata. Sparse terminal notifications cannot replace a known name with a UUID or prevent later snapshot enrichment. Known coordinator roles survive untyped snapshot wrappers; child states never replace the coordinator's own state. The header keeps counters right-aligned when space permits. Orphan notifications without a branch launch anchor are deliberately omitted, not imported from a sibling branch. Bounded/missing evidence is marked with `+` and lower-bound text. No unreferenced artifacts or other sessions are read. File-only result evidence absent from the public projection remains unknown.
 
@@ -152,13 +152,15 @@ Versions use SemVer. While below 1.0, minor releases may introduce breaking chan
 
 GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and a matrix of Pi 1.8.0 and 1.10.0 test hosts. No extension is installed or loaded into a Pi session by CI.
 
+**One-time release setup:** In GitHub **Settings → Rules → Rulesets**, activate a tag ruleset for `v*` that restricts updates and deletions, with no bypass actors. Leave tag creation allowed. Only after enabling that ruleset, set the Actions repository variable `RELEASE_TAGS_PROTECTED` to `true`. Remove the variable before disabling the rule. The workflow does not inspect the ruleset; the variable confirms the repository-side protection that keeps the tag fixed between verification and publication.
+
 To release:
 
 1. Update `package.json` version and add an exact `## [X.Y.Z]` heading to `CHANGELOG.md` describing the release.
 2. Run `npm run check` and `npm test`.
-3. Merge the changes into `main` (or push `main`). The Release workflow runs checks and tests, then creates tag `vX.Y.Z` at that exact commit and publishes a GitHub Release with generated notes.
+3. Merge the changes into `main` (or push `main`). After checks pass, the Release workflow creates the remote tag `vX.Y.Z` at that commit if it does not exist. If the tag exists, it must resolve to the checked commit before the workflow publishes a GitHub Release with generated notes.
 
-The version comes from `package.json`; the workflow does not bump it automatically. If that version is already published, publication is skipped. A matching changelog heading is required, and an existing unpublished tag must point to the checked commit. Release runs are serialized to prevent competing publications.
+The version comes from `package.json`; the workflow does not bump it automatically. Published versions are skipped. The workflow never moves tags or publishes an existing tag at a different commit. If publication fails after creating the tag, retry with the same checked commit.
 
 To publish the current version without another commit, open **Actions → Release → Run workflow**, select `main`, and run it. This manual option is available once this workflow is on `main`. Alternatively, create an annotated tag with `git tag -a vX.Y.Z -m "Release vX.Y.Z"` and push it with `git push origin vX.Y.Z`; tag pushes also run the checked release workflow.
 

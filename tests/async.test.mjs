@@ -32,16 +32,25 @@ test('execution, verdict, acceptance, requested and actual model never collapse 
   assert.equal(stateLabel({ executionState: 'detached' }).symbol, '?');
 });
 test('compact model names prefer actual models and fall back to requested models', () => {
-  for (const [model, requestedModel, expected] of [
+  const known = new Set(['openai-codex:gpt-6.2-sol', 'openai-codex:org-a/model', 'gateway/team:org/model', 'gateway:team/org/model']);
+  for (const [resolvedModel, requestedModel, expected] of [
     [undefined, 'openai-codex/gpt-6.2-sol', 'gpt-6.2-sol'],
-    ['provider/actual', 'provider/requested', 'actual'],
-    ['plain-model', undefined, 'plain-model'],
-    ['provider/family/model', undefined, 'family/model'],
+    [undefined, 'openai-codex/org-a/model', 'org-a/model'],
+    [undefined, 'openai-codex/unconfirmed-model', 'openai-codex/unconfirmed-model'],
+    [undefined, 'org-a/model', 'org-a/model'],
+    [undefined, 'org-b/model', 'org-b/model'],
+    [undefined, 'gateway/team/org/model', 'org/model'],
+    [{ provider: 'gateway/team', model: 'org/model' }, 'different/requested', 'org/model'],
+    [{ provider: 'gateway/team', model: 'plain-model' }, undefined, 'plain-model'],
     [undefined, undefined, undefined],
   ]) {
-    const row = { id: 'r', role: 'worker', label: 'Task', executionState: 'running', model, requestedModel, thinking: 'high', turns: 25 };
-    assert.equal(prepareRows(new Map([['r', row]]))[0].text, `󰢻 Task${expected ? ` · ${expected}` : ''} · high · 25 turns`);
+    const row = runFields({ agent: 'worker', label: 'Task', status: 'running', resolvedModel, requestedModel, thinking: 'high', turnCount: 25 }, 'r');
+    if (resolvedModel) assert.equal(row.model, `${resolvedModel.provider}/${resolvedModel.model}`);
+    assert.equal(prepareRows(new Map([['r', row]]), (provider, id) => known.has(`${provider}:${id}`))[0].text, `󰢻 Task${expected ? ` · ${expected}` : ''} · high · 25 turns`);
   }
+  const row = runFields({ messages: [{ role: 'assistant', provider: 'gateway/team', model: 'requested', responseModel: 'org/model' }] }, 'reply');
+  assert.equal(row.model, 'gateway/team/org/model');
+  assert.equal(row.modelId, 'org/model');
 });
 test('bounded snapshot, scoped step IDs, wrappers flattened, sparse snapshots retain richer terminal evidence', () => {
   const snapshot = { kind: 'pi-subagents.async-status-snapshot', version: 1, omitted: { runs: 1 }, runs: ['left', 'right'].map(id => ({ id, kind: 'workflow', children: [{ id: 'step:0', kind: 'step', agent: 'reviewer', state: 'running', model: 'launch' }] })) };
@@ -74,7 +83,7 @@ test('sparse terminal notification cannot freeze a UUID label or unknown role ov
   const row = store.runs.get('run');
   assert.equal(row.label, 'Przegląd'); assert.equal(row.role, 'reviewer');
   assert.equal(row.executionState, 'completed'); assert.equal(row.durationMs, 189000);
-  assert.match(prepareRows(store.runs)[0].text, /Przegląd · model · high · 4 turns · 189s/);
+  assert.match(prepareRows(store.runs)[0].text, /Przegląd · p\/model · high · 4 turns · 189s/);
   assert.deepEqual(store.counts(), { features: 0, steps: 1, done: 1, incomplete: false });
   adapter.dispose();
 });
