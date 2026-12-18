@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Container, Text, stripTerminalSequences } from '@earendil-works/pi-tui';
 import { VERSION, UserMessageComponent, AssistantMessageComponent, ToolExecutionComponent } from '@earendil-works/pi-coding-agent';
-import { mountTranscript } from '../src/transcript/ui-bridge.mjs';
+import { locateTranscript, mountTranscript } from '../src/transcript/ui-bridge.mjs';
 import { BranchRuns } from '../src/async-activity/branch-runs.mjs';
 import { snapshotRows } from '../src/async-activity/subagents-adapter.mjs';
 import { copySource } from '../src/transcript/clipboard.mjs';
 import { message, harness } from './helpers.mjs';
 
 test('installed native prototype: prompt → tool → streaming answer, notice, resize, source copy and teardown', async () => {
-  assert.equal(VERSION, '1.8.0');
+  assert.ok(['1.8.0', '1.10.0'].includes(VERSION));
   let copied;
   const h = harness(async text => { copied = text; return 'confirmed'; });
   const prompt = 'Full **prompt**\n\n    indented\n' + 'word '.repeat(60);
@@ -57,6 +57,19 @@ test('clipboard feedback: read-back confirmation, OSC fallback unconfirmed, fail
   assert.equal(await copySource('source', { async setText() {}, async getText() { return 'source'; } }, async () => {}), 'confirmed');
   assert.equal(await copySource('source', null, async () => {}), 'unconfirmed');
   assert.equal(await copySource('source', null, async () => { throw Error('unavailable'); }), 'failed');
+});
+
+test('supported versions require the verified transcript shape in both input modes', () => {
+  for (const version of ['1.8.0', '1.10.0']) {
+    for (const mode of ['regular', 'fullscreen']) {
+      const h = harness(); h.tui.mode = mode;
+      assert.equal(locateTranscript(h.tui, version), h.chat);
+      assert.ok(mountTranscript(h.tui, h.ctx, { version }));
+      h.tui.children[0].addChild(new Container());
+      assert.equal(locateTranscript(h.tui, version), undefined);
+    }
+    assert.equal(locateTranscript({ children: [] }, version), undefined);
+  }
 });
 
 test('unknown version leaves native rows untouched', () => {

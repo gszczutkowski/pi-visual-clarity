@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Support Pi 1.10.0 transcript rendering and in-place editor navigation alongside Pi 1.8.0; retain version, layout and foreign-owner guards, and test both host versions in CI.
+
 ## [0.2.0]
 
 - Organize implementation by feature and update architecture and acceptance documentation.

@@ -12,6 +12,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pi-version: ['1.8.0', '1.10.0']
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,6 +23,6 @@ jobs:
         with:
           node-version: '24'
       - name: Install test host
-        run: npm install --global @earendil-works/pi-coding-agent@1.8.0
+        run: npm install --global @earendil-works/pi-coding-agent@${{ matrix.pi-version }}
       - run: npm run check
       - run: npm test

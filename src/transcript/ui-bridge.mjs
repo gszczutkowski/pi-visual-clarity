@@ -6,10 +6,10 @@ import { sourceText, visibleThinking } from '../pi-adapter.mjs';
 import { colors, frame, heading, plain, vertical } from '../frames.mjs';
 import { copySource } from './clipboard.mjs';
 
-// The ONLY private transcript dependency; verified against Pi 1.8.0 components.
+// The ONLY private transcript dependency; verified against Pi 1.8.0 and 1.10.0 components.
 export function locateTranscript(tui, version = VERSION) {
   const doc = tui.children?.[0];
-  if (version !== '1.8.0' || doc?.constructor !== Container || doc.children.length !== 3 || !doc.children.every(c => c.constructor === Container)) return;
+  if (!['1.8.0', '1.10.0'].includes(version) || doc?.constructor !== Container || doc.children.length !== 3 || !doc.children.every(c => c.constructor === Container)) return;
   return doc.children[2];
 }
 function promptBody(row) {

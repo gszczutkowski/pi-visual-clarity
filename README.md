@@ -1,6 +1,6 @@
 # pi-visual-clarity
 
-Read-only conversation presentation for **Pi 1.8.0**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
+Read-only conversation presentation for **Pi 1.8.0 and 1.10.0**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
 
 **Status: implemented and component-tested; physical target-terminal acceptance is pending.** A native fallback does not pass acceptance.
 
@@ -8,7 +8,7 @@ Project docs: [architecture and footer layouts](docs/architecture.md) · [transc
 
 ## Installation and safety
 
-Requires Node.js 24+ and **Pi 1.8.0**. GitHub installations execute code with your user's permissions. Review the source before installing; an agent must obtain explicit approval for the exact non-npm source before installing or loading it.
+Requires Node.js 24+ and **Pi 1.8.0 or 1.10.0**. GitHub installations execute code with your user's permissions. Review the source before installing; an agent must obtain explicit approval for the exact non-npm source before installing or loading it.
 
 Install a fixed release:
 
@@ -75,7 +75,7 @@ To persistently disable the extension, set `enabled: false` in its base configur
 - Native tools/results, failures, Markdown, notices and meaningful internal blank lines remain. Notice boundaries split activity rather than being reordered.
 - The first untitled tool group **per activity frame** uses `Agent research`; later untitled groups use `AI tools`. Saved visible headings survive replay. No `Thinking...` is generated; hidden/redacted reasoning is not reconstructed.
 - Recognized assignments/results/requests/control notices and journaled replies get separate amber cards. Unknown envelopes keep their native renderer. Only a live observed idle wake establishes a completion boundary; replay does not infer a wake.
-- The native editor is decorated **in place**; it is never replaced with `setEditorComponent()`, which in Pi 1.8.0 would lose undo/history state. Cursor/page navigation uses native visual-line motion; no draft mirror, setText, history or undo edits. Foreign editors are skipped, not reclaimed.
+- The native editor is decorated **in place**; it is never replaced with `setEditorComponent()`, which in the supported Pi versions would lose undo/history state. Cursor/page navigation uses native visual-line motion; no draft mirror, setText, history or undo edits. Foreign editors are skipped, not reclaimed.
 
 ### Footer facts and narrowing
 
@@ -150,7 +150,7 @@ Node 24+. Tests resolve installed host packages using `npm root -g`; set `PI_TES
 
 Versions use SemVer. While below 1.0, minor releases may introduce breaking changes; patch releases contain compatible fixes. `CHANGELOG.md` records changes and is read by Pi after a package version increases.
 
-GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and the Pi 1.8.0 test host. No extension is installed or loaded into a Pi session by CI.
+GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and a matrix of Pi 1.8.0 and 1.10.0 test hosts. No extension is installed or loaded into a Pi session by CI.
 
 To release:
 
@@ -164,7 +164,7 @@ The tag workflow repeats CI, verifies the tag matches `package.json` and has a c
 
 ## Compatibility limits / outstanding decision
 
-- Full transcript and editor geometry use guarded private **Pi 1.8.0** seams. Unsupported layouts and foreign owners retain their existing view; that fallback does not pass target-terminal acceptance.
+- Full transcript and editor geometry use guarded private **Pi 1.8.0 and 1.10.0** seams. Only these exact versions are supported; other versions are not assumed compatible. Unsupported layouts and foreign owners retain their existing view; that fallback does not pass target-terminal acceptance.
 - A physical Pi session, Windows Terminal mouse/focus, clipboard paste, font/image/link placement, resize and actual `/reload` have **not** been accepted. Component and mocked lifecycle tests are not substitutes.
 - Interrupted/failed/truncated partial answers keep their **native rendering**, preserving content/error notices. Whether to put them in a labeled green interrupted-answer frame is an operator decision still open.
 - Counters describe observed execution only, not project acceptance or a complete archive. No optional metric is manufactured. The implementation retains one branch in RAM and renders its components; unlimited-history memory/latency has no constant-memory guarantee or measured benchmark.
