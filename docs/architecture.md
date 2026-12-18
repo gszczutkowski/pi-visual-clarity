@@ -1,6 +1,6 @@
 # Architecture
 
-This extension changes presentation in Pi 1.8.0. It does not write session history, change model input, launch subagents, or rewrite configuration. The optional subagent panel reads only observer and current-branch evidence. The footer's [account-limit monitor](../README.md#account-limits-codex-claude-and-kiro) is the external network boundary.
+This extension changes presentation in Pi 1.8.0 and 1.10.0. It does not write session history, change model input, launch subagents, or rewrite configuration. The optional subagent panel reads only observer and current-branch evidence. The footer's [account-limit monitor](../README.md#account-limits-codex-claude-and-kiro) is the external network boundary.
 
 ## Data flow and ownership
 
@@ -14,7 +14,7 @@ This extension changes presentation in Pi 1.8.0. It does not write session histo
 | Footer | `PiAdapter` supplies branch and context facts; `QuotaMonitor` supplies account facts for the selected provider. `render-footer.mjs` measures and renders those facts without I/O. |
 | [Diagnostics](../README.md#private-diagnostics-off-by-default) | Opt-in console wrapper → bounded local log. Only a successfully written error can produce a transient card in the live transcript; the UI neither reads the log nor assumes the error was caused by the current tool. |
 
-Footer and widget registration use Pi's public UI hooks. Full transcript rendering and editor navigation need private Pi seams: these are version/shape guarded and leave native or foreign-owned UI intact when unavailable. Transient state such as expansion, copy feedback and scroll position is not persisted. See [terminal acceptance](terminal-acceptance.md) for what still needs physical verification.
+Footer and widget registration use Pi's public UI hooks. Full transcript rendering and editor navigation need private Pi seams: these accept only Pi 1.8.0 and 1.10.0, are shape guarded and leave native or foreign-owned UI intact when unavailable. Both versions keep the document (header, resources, transcript) at root child 0 and the native editor container at root child 4 in regular and fullscreen modes; fullscreen additionally uses a viewport layout root. Transient state such as expansion, copy feedback and scroll position is not persisted. See [terminal acceptance](terminal-acceptance.md) for what still needs physical verification.
 
 ## Footer layout
 

@@ -10,7 +10,16 @@ export function stateLabel(row) {
   if (finished(row.executionState) && row.parentId) return { symbol: '?', explanation: 'wynik nieodnotowany' };
   return { symbol: symbols[row.executionState] ?? '?', explanation: row.message };
 }
-export function prepareRows(runs) {
+function requestedName(model, isQualifiedModel) {
+  if (!model) return;
+  // Match the longest provider prefix confirmed by the registry, not the first slash.
+  for (let slash = model.lastIndexOf('/'); slash > 0; slash = model.lastIndexOf('/', slash - 1)) {
+    const id = model.slice(slash + 1);
+    if (id && isQualifiedModel(model.slice(0, slash), id)) return id;
+  }
+  return model;
+}
+export function prepareRows(runs, isQualifiedModel = () => false) {
   const all = [...runs.values()], children = new Map(), result = [], visited = new Set();
   for (const row of all) {
     const parent = runs.has(row.parentId) ? row.parentId : undefined;
@@ -22,8 +31,7 @@ export function prepareRows(runs) {
     visited.add(row.id);
     const state = stateLabel(row), facts = [state.explanation];
     if (row.role !== 'coordinator') {
-      facts.push(row.model);
-      if (row.requestedModel && row.requestedModel !== row.model) facts.push(`requested ${row.requestedModel}`);
+      facts.push(row.modelId ?? row.model ?? requestedName(row.requestedModel, isQualifiedModel));
       facts.push(row.thinking, row.turns === undefined ? undefined : `${row.turns} turns`, row.tokens === undefined ? undefined : `${row.tokens} token`, row.durationMs === undefined ? undefined : `${Math.round(row.durationMs / 1000)}s`);
     }
     if (row.acceptance === 'rejected' && row.workOutcome !== 'rejected' && row.executionState !== 'rejected') facts.push('acceptance: rejected');
@@ -39,11 +47,11 @@ export function prepareRows(runs) {
 }
 export class AsyncView {
   offset = 0; phase = 0; rows = []; visible = true;
-  constructor(tui, { reducedMotion = false, setInterval: start = setInterval, clearInterval: stop = clearInterval } = {}) {
-    this.tui = tui; this.reducedMotion = reducedMotion; this.start = start; this.stop = stop;
+  constructor(tui, { reducedMotion = false, isQualifiedModel, setInterval: start = setInterval, clearInterval: stop = clearInterval } = {}) {
+    this.tui = tui; this.reducedMotion = reducedMotion; this.isQualifiedModel = isQualifiedModel; this.start = start; this.stop = stop;
   }
   update(store) {
-    this.rows = prepareRows(store.runs); this.counts = store.counts(); this.reasons = [...store.reasons];
+    this.rows = prepareRows(store.runs, this.isQualifiedModel); this.counts = store.counts(); this.reasons = [...store.reasons];
     this.syncTimer(); this.tui.requestRender();
   }
   pageSize() { return Math.max(2, Math.min(8, Math.floor(this.tui.terminal.rows / 4))); }

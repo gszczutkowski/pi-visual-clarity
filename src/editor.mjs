@@ -45,12 +45,12 @@ export class NavigationEditor extends CustomEditor {
 }
 
 export function mountNavigation(ctx, tui) {
-  if (VERSION !== '1.8.0' || typeof ctx.ui.getEditorComponent !== 'function') return () => {};
+  if (!['1.8.0', '1.10.0'].includes(VERSION) || typeof ctx.ui.getEditorComponent !== 'function') return () => {};
   if (ctx.ui.getEditorComponent()) {
     ctx.ui.notify('pi-visual-clarity: navigation skipped; another extension owns the editor', 'warning');
     return () => {};
   }
-  // Pi 1.8.0 retains the regular component tree in both modes. Never call
+  // Pi 1.8.0 and 1.10.0 retain the regular component tree in both modes. Never call
   // setEditorComponent: it restores text but discards undo/history/paste state.
   const slot = tui?.children?.[4], editor = slot?.children?.[0];
   const names = ['render', 'renderTopBorder', 'renderBottomBorder', 'handleMouse', 'border'];

@@ -1,6 +1,6 @@
 # pi-visual-clarity
 
-Read-only conversation presentation for **Pi 1.8.0**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
+Read-only conversation presentation for **Pi 1.8.0 and 1.10.0**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
 
 **Status: implemented and component-tested; physical target-terminal acceptance is pending.** A native fallback does not pass acceptance.
 
@@ -8,7 +8,7 @@ Project docs: [architecture and footer layouts](docs/architecture.md) · [transc
 
 ## Installation and safety
 
-Requires Node.js 24+ and **Pi 1.8.0**. GitHub installations execute code with your user's permissions. Review the source before installing; an agent must obtain explicit approval for the exact non-npm source before installing or loading it.
+Requires Node.js 24+ and **Pi 1.8.0 or 1.10.0**. GitHub installations execute code with your user's permissions. Review the source before installing; an agent must obtain explicit approval for the exact non-npm source before installing or loading it.
 
 Install a fixed release:
 
@@ -75,13 +75,13 @@ To persistently disable the extension, set `enabled: false` in its base configur
 - Native tools/results, failures, Markdown, notices and meaningful internal blank lines remain. Notice boundaries split activity rather than being reordered.
 - The first untitled tool group **per activity frame** uses `Agent research`; later untitled groups use `AI tools`. Saved visible headings survive replay. No `Thinking...` is generated; hidden/redacted reasoning is not reconstructed.
 - Recognized assignments/results/requests/control notices and journaled replies get separate amber cards. Unknown envelopes keep their native renderer. Only a live observed idle wake establishes a completion boundary; replay does not infer a wake.
-- The native editor is decorated **in place**; it is never replaced with `setEditorComponent()`, which in Pi 1.8.0 would lose undo/history state. Cursor/page navigation uses native visual-line motion; no draft mirror, setText, history or undo edits. Foreign editors are skipped, not reclaimed.
+- The native editor is decorated **in place**; it is never replaced with `setEditorComponent()`, which in the supported Pi versions would lose undo/history state. Cursor/page navigation uses native visual-line motion; no draft mirror, setText, history or undo edits. Foreign editors are skipped, not reclaimed.
 
 ### Footer facts and narrowing
 
 The footer measures both lines in terminal cells and uses the first fitting variant in the [layout table](docs/architecture.md#footer-layout). Below variant f, it clips with an ellipsis and retains the branch when it fits alongside the directory prefix.
 
-Footer alerts use red for `high`/`xhigh` thinking; context usage is orange at 40–<80% and red at ≥80%; the account-usage bar and percentage are orange at 50–<80% and red at ≥80%. Compact variants retain the same thresholds for visible fields. Provider labels, reset countdowns and separators remain uncolored.
+Footer thinking levels use light blue for `minimal`/`low`, orange for `high`/`xhigh`, and red for `max` (`off`/`medium` remain uncolored); context usage is orange at 40–<80% and red at ≥80%; the remaining account-allowance bar and percentage are orange below 40% and red at ≤10%. Compact variants retain the same thresholds for visible fields. Provider labels, reset countdowns and separators remain uncolored.
 
 Runtime sources: cwd from Pi context; Git branch from Pi footer provider; selected model ID and thinking level from Pi context; input/output from current-branch assistant `usage.input`/`usage.output` (not cache totals, subagent totals or account quota); context percentage from `getContextUsage().percent`. Unknown values are omitted, not zero. Reduced motion is an explicit config boolean; there is no speculative OS preference probe.
 
@@ -98,10 +98,10 @@ When the footer is enabled, it fetches account limits for the **currently select
 Example at full width:
 
 ```text
- gpt-6.1-sol •  medium • 󰕒 228.5k • 󰇚 3.2k • 󰈸 6.9% • Codex 7d0h [▰▰▰▱▱▱▱▱] 34% • 󰑐 1d18h
+ gpt-6.1-sol •  medium • 󰕒 228.5k • 󰇚 3.2k • 󰈸 6.9% • Codex 7d0h [▰▰▰▰▰▱▱▱] 66% • 󰑐 1d18h
 ```
 
-The bar is **used**, not remaining, account allowance; `󰑐` is time until the service-reported reset. Kiro displays `monthly`, not a fabricated fixed 30-day window, and its credits are not tokens. The footer shows one account-wide window, not every short/model-specific/bonus/overage allowance. It does not infer a subscription reset from token counters.
+The bar and percentage show **remaining**, not used, account allowance (floored at 0% if usage exceeds the limit); `󰑐` is time until the service-reported reset. Kiro displays `monthly`, not a fabricated fixed 30-day window, and its credits are not tokens. The footer shows one account-wide window, not every short/model-specific/bonus/overage allowance. It does not infer a subscription reset from token counters.
 
 Requests run on footer mount/model selection and then at most once per five minutes per mounted monitor (longer if HTTP 429 supplies `Retry-After`); turns reuse that interval. A one-minute timer updates the countdown; rendering itself performs no I/O. Requests time out after ten seconds, reject redirects and use fixed service domains. Model switches and teardown abort outstanding requests; old results cannot appear under a different model. Reload/branch remount creates a new monitor and can fetch immediately. Failed, stale, expired or inaccessible limits show `<provider> unavailable` rather than `0%`; unsupported providers omit this field. Unknown reset times are omitted. Narrow terminals retain the existing compact-layout rules, which can hide the bar or the whole quota field.
 
@@ -111,7 +111,7 @@ Endpoint/schema behavior is component-tested with synthetic responses, **not acc
 
 The adapter issues only `ping` and `status`, subscribes before sending/reading, coalesces advertised invalidations and cancels pending requests on scope changes. There is **no status polling/reconnect loop, no agent launch, directory scan, artifact scraping or age-based dead-process inference**.
 
-Root admission requires native launch IDs on the current Pi branch. Confirmed descendants can then be admitted. Labels/prompts and Fleet display keys never join runs. Sparse snapshots do not erase richer terminal evidence. Execution, structured work outcome, acceptance and requested/actual model remain separate. Only enumerated structured status + summary/reason is recognized as an outcome; prose, an exit code and an acceptance ledger do not prove one. Actual model needs `resolvedModel` or that child's own assistant reply; a launch model is labeled `requested`.
+Root admission requires native launch IDs on the current Pi branch. Confirmed descendants can then be admitted. Labels/prompts and Fleet display keys never join runs. Sparse snapshots do not erase richer terminal evidence. Execution, structured work outcome, acceptance and requested/actual model remain separate. Only enumerated structured status + summary/reason is recognized as an outcome; prose, an exit code and an acceptance ledger do not prove one. Actual model needs `resolvedModel` or that child's own assistant reply. The compact panel falls back to the requested model without a `requested` label. For requested models it strips a provider prefix only when the qualified ID matches the model registry; unresolved names such as `org/model` remain intact.
 
 Recovery uses branch tool results, their matching launch arguments, `custom_message` notifications and typed nested child summaries. Launch metadata supplies names, roles, feature IDs and requested models even for empty async receipts; native IDs, not matching task text, bind that metadata. Sparse terminal notifications cannot replace a known name with a UUID or prevent later snapshot enrichment. Known coordinator roles survive untyped snapshot wrappers; child states never replace the coordinator's own state. The header keeps counters right-aligned when space permits. Orphan notifications without a branch launch anchor are deliberately omitted, not imported from a sibling branch. Bounded/missing evidence is marked with `+` and lower-bound text. No unreferenced artifacts or other sessions are read. File-only result evidence absent from the public projection remains unknown.
 
@@ -150,21 +150,25 @@ Node 24+. Tests resolve installed host packages using `npm root -g`; set `PI_TES
 
 Versions use SemVer. While below 1.0, minor releases may introduce breaking changes; patch releases contain compatible fixes. `CHANGELOG.md` records changes and is read by Pi after a package version increases.
 
-GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and the Pi 1.8.0 test host. No extension is installed or loaded into a Pi session by CI.
+GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and a matrix of Pi 1.8.0 and 1.10.0 test hosts. No extension is installed or loaded into a Pi session by CI.
+
+**One-time release setup:** In GitHub **Settings → Rules → Rulesets**, activate a tag ruleset for `v*` that restricts updates and deletions, with no bypass actors. Leave tag creation allowed. Only after enabling that ruleset, set the Actions repository variable `RELEASE_TAGS_PROTECTED` to `true`. Remove the variable before disabling the rule. The workflow does not inspect the ruleset; the variable confirms the repository-side protection that keeps the tag fixed between verification and publication.
 
 To release:
 
 1. Update `package.json` version and add an exact `## [X.Y.Z]` heading to `CHANGELOG.md` describing the release.
 2. Run `npm run check` and `npm test`.
-3. Commit the changes and push `main`; confirm CI passes.
-4. Create an annotated tag with `git tag -a vX.Y.Z -m "Release vX.Y.Z"`.
-5. Push it with `git push origin vX.Y.Z`.
+3. Merge the changes into `main` (or push `main`). After checks pass, the Release workflow creates the remote tag `vX.Y.Z` at that commit if it does not exist. If the tag exists, it must resolve to the checked commit before the workflow publishes a GitHub Release with generated notes.
 
-The tag workflow repeats CI, verifies the tag matches `package.json` and has a changelog entry, then creates a GitHub Release with generated notes. Do not move published tags. No build artifacts or npm publication are needed for Git installation; GitHub Releases alone do not add the extension to the pi.dev package gallery.
+The version comes from `package.json`; the workflow does not bump it automatically. Published versions are skipped. The workflow never moves tags or publishes an existing tag at a different commit. If publication fails after creating the tag, retry with the same checked commit.
+
+To publish the current version without another commit, open **Actions → Release → Run workflow**, select `main`, and run it. This manual option is available once this workflow is on `main`. Alternatively, create an annotated tag with `git tag -a vX.Y.Z -m "Release vX.Y.Z"` and push it with `git push origin vX.Y.Z`; tag pushes also run the checked release workflow.
+
+Do not move published tags. No build artifacts or npm publication are needed for Git installation; GitHub Releases alone do not add the extension to the pi.dev package gallery.
 
 ## Compatibility limits / outstanding decision
 
-- Full transcript and editor geometry use guarded private **Pi 1.8.0** seams. Unsupported layouts and foreign owners retain their existing view; that fallback does not pass target-terminal acceptance.
+- Full transcript and editor geometry use guarded private **Pi 1.8.0 and 1.10.0** seams. Only these exact versions are supported; other versions are not assumed compatible. Unsupported layouts and foreign owners retain their existing view; that fallback does not pass target-terminal acceptance.
 - A physical Pi session, Windows Terminal mouse/focus, clipboard paste, font/image/link placement, resize and actual `/reload` have **not** been accepted. Component and mocked lifecycle tests are not substitutes.
 - Interrupted/failed/truncated partial answers keep their **native rendering**, preserving content/error notices. Whether to put them in a labeled green interrupted-answer frame is an operator decision still open.
 - Counters describe observed execution only, not project acceptance or a complete archive. No optional metric is manufactured. The implementation retains one branch in RAM and renders its components; unlimited-history memory/latency has no constant-memory guarantee or measured benchmark.

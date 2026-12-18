@@ -14,7 +14,9 @@ export function runFields(raw, id, parentId, evidenceRank = 1) {
   const outcome = !r.structuredOutputFailed && outcomes.has(output.status) && (string(output.summary) || string(output.reason)) ? output.status : undefined;
   const resolved = record(r.resolvedModel);
   const reply = Array.isArray(r.messages) ? r.messages.findLast(m => m?.role === 'assistant' && string(m.provider) && string(m.model)) : undefined;
-  const actual = string(resolved.provider) && string(resolved.model) ? `${resolved.provider}/${resolved.model}` : reply ? `${reply.provider}/${reply.responseModel ?? reply.model}` : undefined;
+  const resolvedId = string(resolved.provider) && string(resolved.model);
+  const modelId = resolvedId ?? (reply && (string(reply.responseModel) ?? reply.model));
+  const actual = modelId && `${resolvedId ? resolved.provider : reply.provider}/${modelId}`;
   const label = string(r.label) ?? string(r.sessionName) ?? string(r.name) ?? string(r.task) ?? string(r.description);
   // Sparse terminal evidence must not outrank a real name just because it arrived later.
   const labelRank = !label ? 0 : label === (r.agent ?? r.role) ? 1 : string(r.label) || string(r.sessionName) || string(r.name) ? 3 : 2;
@@ -22,7 +24,7 @@ export function runFields(raw, id, parentId, evidenceRank = 1) {
     featureId: string(r.planTask?.taskId), executionState: string(r.execution?.status) ?? string(r.status) ?? string(r.state),
     workOutcome: outcome, explanation: outcome ? string(output.summary) ?? string(output.reason) : undefined,
     acceptance: string(r.acceptance?.status), parentDecision: r.acceptance?.parentDecision,
-    model: actual, requestedModel: string(r.requestedModel) ?? string(r.model), thinking: string(r.thinking),
+    model: actual, modelId, requestedModel: string(r.requestedModel) ?? string(r.model), thinking: string(r.thinking),
     turns: number(r.turnCount) ?? number(r.activity?.turnCount) ?? number(r.progress?.turnCount) ?? number(r.usage?.turns),
     tokens: number(r.tokens?.total) ?? number(r.activity?.tokens) ?? number(r.progress?.tokens) ?? (number(r.usage?.input) !== undefined && number(r.usage?.output) !== undefined ? r.usage.input + r.usage.output : undefined),
     durationMs: number(r.durationMs) ?? number(r.activity?.durationMs) ?? number(r.progress?.durationMs) ?? number(r.progressSummary?.durationMs) ?? (number(r.endedAt) !== undefined && number(r.startedAt) !== undefined ? number(r.endedAt - r.startedAt) : undefined),

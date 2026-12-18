@@ -50,7 +50,11 @@ export default function visualClarity(pi) {
       }
       if (config.promptNavigation && !unmountEditor) unmountEditor = mountNavigation(ctx, tui);
       if (config.asyncActivity.enabled && !panel) {
-        panel = new AsyncView(tui, config.asyncActivity); changed();
+        panel = new AsyncView(tui, { ...config.asyncActivity, isQualifiedModel: (provider, id) => {
+          const base = id.replace(/:(off|minimal|low|medium|high|xhigh|max)$/, '');
+          return Boolean(ctx.modelRegistry?.find?.(provider, id) ?? (base !== id && ctx.modelRegistry?.find?.(provider, base)));
+        } });
+        changed();
       }
     };
     if (config.footer) ctx.ui.setFooter((tui, _theme, provider) => {

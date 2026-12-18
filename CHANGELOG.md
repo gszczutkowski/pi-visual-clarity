@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+## [0.3.0]
+
+- Support Pi 1.10.0 transcript rendering and in-place editor navigation alongside Pi 1.8.0; retain version, layout and foreign-owner guards, and test both host versions in CI.
+
+- Frame native `Error:` notices and provider failures in red `Error` cards, and `Warning:` notices in dark-yellow `Warning` cards; retain partial answers and full diagnostic text even when tool results are collapsed.
+
+- Reveal recognized subagent text exchanges, including outgoing messages and their text results, in one expansion without a nested `[subagent]` title; keep routing details visible but copy only the original message when available.
+
+- Shorten Async activity model labels by omitting known provider prefixes and the `requested` label without losing slashes inside model IDs; prefer the actual model when known.
+
+- Color footer thinking levels light blue for `minimal`/`low`, orange for `high`/`xhigh`, and red for `max`.
+
+- Show remaining account allowance instead of usage in all footer layouts; warn in orange below 40% and red at 10% or less.
+
+- Publish the package version automatically after checks pass on `main`, with manual dispatch and existing tag support; require protected release tags, verify the remote tag against the checked commit, and skip already published versions.
+
 ## [0.2.0]
 
 - Organize implementation by feature and update architecture and acceptance documentation.

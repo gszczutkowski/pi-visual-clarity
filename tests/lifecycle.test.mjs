@@ -53,12 +53,21 @@ test('10 sibling branch switches + 10 simulated reload lifecycles: no row leaks,
   h.handlers.get('session_shutdown')({}, h.ctx); h.server(); assert.equal(h.events.listeners.size, 0);
 });
 test('live tool updates carry launch labels and model requests into Async activity', async () => {
-  const h = setup(); h.handlers.get('session_start')({}, h.ctx); await flush();
-  h.handlers.get('tool_execution_update')({ toolName: 'subagent', toolCallId: 'left-tool', args: {
-    agent: 'worker', sessionName: 'Live implementation', model: 'p/model', thinking: 'high',
-  }, partialResult: { details: { asyncId: 'live-run', mode: 'single', results: [] } } });
+  const h = setup();
+  const registered = new Map([['p', 'model'], ['gateway/team', 'org/model:high']]);
+  h.ctx.modelRegistry = { find: (provider, id) => registered.get(provider) === id ? { id } : undefined };
+  h.handlers.get('session_start')({}, h.ctx); await flush();
+  for (const [asyncId, sessionName, model] of [
+    ['live-run', 'Live implementation', 'p/model:high'],
+    ['literal-run', 'Literal suffix', 'gateway/team/org/model:high'],
+  ]) {
+    h.handlers.get('tool_execution_update')({ toolName: 'subagent', toolCallId: 'left-tool', args: {
+      agent: 'worker', sessionName, model, thinking: 'high',
+    }, partialResult: { details: { asyncId, mode: 'single', results: [] } } });
+  }
   const panel = h.widget.render(160).join('\n');
-  assert.match(panel, /Live implementation · requested p\/model · high/);
+  assert.match(panel, /Live implementation · model:high · high/);
+  assert.match(panel, /Literal suffix · org\/model:high · high/);
   assert.doesNotMatch(panel, /󰢻 live-run/);
   h.handlers.get('session_shutdown')({}, h.ctx); h.server();
 });
@@ -73,7 +82,7 @@ test('footer account limits follow model selection and clarity off aborts outsta
     return new Promise((_resolve, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
   });
   h.handlers.get('session_start')({}, h.ctx); await flush();
-  assert.match(h.footer.render(300).join('\n'), /Codex 7d0h .*34%/);
+  assert.match(h.footer.render(300).join('\n'), /Codex 7d0h .*66%/);
   h.handlers.get('agent_settled')({}, h.ctx); await flush(); assert.equal(calls, 1);
   h.ctx.model = { provider: 'anthropic', id: 'claude-fixture' };
   h.handlers.get('model_select')({}, h.ctx); await flush();

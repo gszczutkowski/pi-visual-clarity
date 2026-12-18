@@ -6,10 +6,10 @@ import { sourceText, visibleThinking } from '../pi-adapter.mjs';
 import { colors, frame, heading, plain, vertical } from '../frames.mjs';
 import { copySource } from './clipboard.mjs';
 
-// The ONLY private transcript dependency; verified against Pi 1.8.0 components.
+// The ONLY private transcript dependency; verified against Pi 1.8.0 and 1.10.0 components.
 export function locateTranscript(tui, version = VERSION) {
   const doc = tui.children?.[0];
-  if (version !== '1.8.0' || doc?.constructor !== Container || doc.children.length !== 3 || !doc.children.every(c => c.constructor === Container)) return;
+  if (!['1.8.0', '1.10.0'].includes(version) || doc?.constructor !== Container || doc.children.length !== 3 || !doc.children.every(c => c.constructor === Container)) return;
   return doc.children[2];
 }
 function promptBody(row) {
@@ -50,6 +50,50 @@ function part(row, kind) {
   };
 }
 
+function partialResponse(row) {
+  const content = row.contentContainer, last = content.children.at(-1);
+  // Pi appends this Text only when the error is not delegated to a tool row.
+  if (!(last instanceof Text) || !/^Error:/.test(stripTerminalSequences(last.text))) return row;
+  const end = content.children.at(-2) instanceof Spacer ? -2 : -1;
+  return vertical(row.children.map(child => child === content ? vertical(content.children.slice(0, end)) : child));
+}
+
+function liveErrorAnchor(children) {
+  const pending = [];
+  let tail;
+  for (let i = children.length - 1; i >= 0; i--) {
+    const row = children[i];
+    if (row instanceof Spacer) continue;
+    tail ??= row;
+    // Pi renders tool rows before their assistant message finishes streaming.
+    if (row instanceof ToolExecutionComponent && row.executionStarted === false && !row.result) {
+      pending.push(row.toolCallId);
+      continue;
+    }
+    if (row instanceof AssistantMessageComponent && row.isStreaming && pending.every(id =>
+      row.lastMessage?.content.some(block => block.type === 'toolCall' && block.id === id))) return row;
+    break;
+  }
+  return tail;
+}
+
+function framedNotice(row) {
+  if (!(row instanceof Text)) return row;
+  return {
+    invalidate() { row.invalidate(); },
+    render(width) {
+      const native = row.render(width); // ThemedText refreshes its source on render.
+      const text = stripTerminalSequences(row.text);
+      const match = /^(Error|Warning):\s*/.exec(text);
+      if (!match) return native;
+      return frame(plain(text.slice(match[0].length)), {
+        title: match[1], color: colors[match[1].toLowerCase()],
+      }).render(width);
+    },
+    handleMouse(event) { return row.handleMouse?.(event); },
+  };
+}
+
 export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource } = {}) {
   const chat = locateTranscript(tui, version);
   if (!chat) { ctx.ui.notify('pi-visual-clarity: unsupported transcript layout; native view retained (prototype gate NOT passed)', 'warning'); return; }
@@ -81,7 +125,7 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       const key = id(row); handles.set(key, row);
       if (row instanceof UserMessageComponent && typeof row.text === 'string') records.push({ id: key, kind: 'prompt', text: row.text });
       else if (row instanceof AssistantMessageComponent && row.lastMessage && row.contentContainer instanceof Container && row.thinkingVisibilityOverrides instanceof Map) {
-        const m = row.lastMessage;
+        const m = row.lastMessage, failed = m.stopReason === 'error';
         const text = sourceText(m.content), saved = errors.filter(e => e.anchor === row);
         const descriptor = { id: key, kind: 'assistant', text, thinking: visibleThinking(m.content),
           hasTools: m.content.some(b => b.type === 'toolCall'), interrupted: ['error', 'aborted', 'length'].includes(m.stopReason) };
@@ -93,18 +137,26 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
               const segmentKey = `${key}:segment:${index}`;
               const segment = text.slice(start, end);
               const content = [...(index === 0 ? m.content.filter(b => b.type === 'thinking' && !b.redacted) : []), { type: 'text', text: segment }];
-              handles.set(segmentKey, new AssistantMessageComponent({ ...m, content }, row.hideThinkingBlock, row.markdownTheme, '', row.outputPad, row.markdownTransformers, row.messageId, row.timestamp));
+              const stopReason = failed ? 'stop' : m.stopReason;
+              handles.set(segmentKey, new AssistantMessageComponent({ ...m, content, stopReason }, row.hideThinkingBlock, row.markdownTheme, '', row.outputPad, row.markdownTransformers, row.messageId, row.timestamp));
               records.push({ ...descriptor, id: segmentKey, text: segment, thinking: index === 0 ? descriptor.thinking : '' });
             }
             if (error) records.push(error.record);
             start = end;
           }
         } else {
+          if (failed) handles.set(key, partialResponse(row));
           records.push(descriptor);
           saved.forEach(error => records.push(error.record));
         }
+        if (failed) {
+          // Place one full provider error after all partial text and chronological process logs.
+          const errorKey = `${key}:provider-error`;
+          handles.set(errorKey, frame(plain(stripTerminalSequences(m.errorMessage || 'Unknown error')), { title: 'Error', color: colors.error }));
+          records.push({ id: errorKey, kind: 'notice' });
+        }
       } else if (row instanceof ToolExecutionComponent) {
-        const exchange = exchangeTool(row.toolName, row.args, row.result);
+        const exchange = exchangeTool(row.toolName, row.args, row.result, row.isPartial);
         records.push(exchange ? { id: key, kind: 'exchange', ...exchange } : { id: key, kind: 'tool' });
       } else if (row instanceof CustomMessageComponent && row.message) {
         const exchange = exchangeMessage(row.message);
@@ -140,8 +192,10 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       } };
     }
     if (r.kind === 'exchange') {
-      const native = handles.get(r.id);
-      const body = heading(r.headline, true, () => expanded(r.id), () => toggle(r.id), native, '176;176;176');
+      // Recognized text exchanges have one disclosure owner, not a nested native toggle.
+      const content = vertical([new Spacer(1), plain(stripTerminalSequences(r.body)),
+        ...(r.resultText ? [new Spacer(1), plain('Result:'), plain(stripTerminalSequences(r.resultText))] : [])]);
+      const body = heading(r.headline, true, () => expanded(r.id), () => toggle(r.id), content, '176;176;176');
       return frame(body, { title: r.peer, color: colors.exchange, inset: true, source: () => r.text,
         copy: value => doCopy(r.id, value), feedback: () => feedback(r.id) });
     }
@@ -157,7 +211,7 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       if (s.kind === 'answer') return framedSource('answer', s.id, s.text, part(handles.get(s.id), 'text'));
       if (s.kind === 'activity') return frame(vertical(s.items.map(item)), { title: 'Agent activity', color: colors.activity });
       if (s.kind === 'exchange') return item(s);
-      return handles.get(s.id); // Unknown notices and interrupted partial answers keep their native renderer.
+      return framedNotice(handles.get(s.id)); // Keep native content; frame only explicit Error/Warning text.
     }).filter(Boolean);
     view = vertical(components);
     return view.render(width);
@@ -182,7 +236,7 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       const rows = readRows().filter(r => r.kind !== 'separator');
       // Destination comes from the live tail, never the scroll position or last painted frame.
       if (conversation(rows).at(-1)?.kind !== 'activity') return;
-      const anchor = [...chat.children].reverse().find(row => !(row instanceof Spacer));
+      const anchor = liveErrorAnchor(chat.children);
       const message = stripTerminalSequences(record.summary ?? record.text).split('\n').find(x => x.trim()) ?? 'Process error';
       const key = `error:${++serial}`;
       overrides.set(key, false);
