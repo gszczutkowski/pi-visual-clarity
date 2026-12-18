@@ -81,7 +81,7 @@ To persistently disable the extension, set `enabled: false` in its base configur
 
 The footer measures both lines in terminal cells and uses the first fitting variant in the [layout table](docs/architecture.md#footer-layout). Below variant f, it clips with an ellipsis and retains the branch when it fits alongside the directory prefix.
 
-Footer alerts use red for `high`/`xhigh` thinking; context usage is orange at 40–<80% and red at ≥80%; the account-usage bar and percentage are orange at 50–<80% and red at ≥80%. Compact variants retain the same thresholds for visible fields. Provider labels, reset countdowns and separators remain uncolored.
+Footer thinking levels use light blue for `minimal`/`low`, orange for `high`/`xhigh`, and red for `max` (`off`/`medium` remain uncolored); context usage is orange at 40–<80% and red at ≥80%; the remaining account-allowance bar and percentage are orange below 40% and red at ≤10%. Compact variants retain the same thresholds for visible fields. Provider labels, reset countdowns and separators remain uncolored.
 
 Runtime sources: cwd from Pi context; Git branch from Pi footer provider; selected model ID and thinking level from Pi context; input/output from current-branch assistant `usage.input`/`usage.output` (not cache totals, subagent totals or account quota); context percentage from `getContextUsage().percent`. Unknown values are omitted, not zero. Reduced motion is an explicit config boolean; there is no speculative OS preference probe.
 
@@ -98,10 +98,10 @@ When the footer is enabled, it fetches account limits for the **currently select
 Example at full width:
 
 ```text
- gpt-6.1-sol •  medium • 󰕒 228.5k • 󰇚 3.2k • 󰈸 6.9% • Codex 7d0h [▰▰▰▱▱▱▱▱] 34% • 󰑐 1d18h
+ gpt-6.1-sol •  medium • 󰕒 228.5k • 󰇚 3.2k • 󰈸 6.9% • Codex 7d0h [▰▰▰▰▰▱▱▱] 66% • 󰑐 1d18h
 ```
 
-The bar is **used**, not remaining, account allowance; `󰑐` is time until the service-reported reset. Kiro displays `monthly`, not a fabricated fixed 30-day window, and its credits are not tokens. The footer shows one account-wide window, not every short/model-specific/bonus/overage allowance. It does not infer a subscription reset from token counters.
+The bar and percentage show **remaining**, not used, account allowance (floored at 0% if usage exceeds the limit); `󰑐` is time until the service-reported reset. Kiro displays `monthly`, not a fabricated fixed 30-day window, and its credits are not tokens. The footer shows one account-wide window, not every short/model-specific/bonus/overage allowance. It does not infer a subscription reset from token counters.
 
 Requests run on footer mount/model selection and then at most once per five minutes per mounted monitor (longer if HTTP 429 supplies `Retry-After`); turns reuse that interval. A one-minute timer updates the countdown; rendering itself performs no I/O. Requests time out after ten seconds, reject redirects and use fixed service domains. Model switches and teardown abort outstanding requests; old results cannot appear under a different model. Reload/branch remount creates a new monitor and can fetch immediately. Failed, stale, expired or inaccessible limits show `<provider> unavailable` rather than `0%`; unsupported providers omit this field. Unknown reset times are omitted. Narrow terminals retain the existing compact-layout rules, which can hide the bar or the whole quota field.
 
@@ -156,11 +156,13 @@ To release:
 
 1. Update `package.json` version and add an exact `## [X.Y.Z]` heading to `CHANGELOG.md` describing the release.
 2. Run `npm run check` and `npm test`.
-3. Commit the changes and push `main`; confirm CI passes.
-4. Create an annotated tag with `git tag -a vX.Y.Z -m "Release vX.Y.Z"`.
-5. Push it with `git push origin vX.Y.Z`.
+3. Merge the changes into `main` (or push `main`). The Release workflow runs checks and tests, then creates tag `vX.Y.Z` at that exact commit and publishes a GitHub Release with generated notes.
 
-The tag workflow repeats CI, verifies the tag matches `package.json` and has a changelog entry, then creates a GitHub Release with generated notes. Do not move published tags. No build artifacts or npm publication are needed for Git installation; GitHub Releases alone do not add the extension to the pi.dev package gallery.
+The version comes from `package.json`; the workflow does not bump it automatically. If that version is already published, publication is skipped. A matching changelog heading is required, and an existing unpublished tag must point to the checked commit. Release runs are serialized to prevent competing publications.
+
+To publish the current version without another commit, open **Actions → Release → Run workflow**, select `main`, and run it. This manual option is available once this workflow is on `main`. Alternatively, create an annotated tag with `git tag -a vX.Y.Z -m "Release vX.Y.Z"` and push it with `git push origin vX.Y.Z`; tag pushes also run the checked release workflow.
+
+Do not move published tags. No build artifacts or npm publication are needed for Git installation; GitHub Releases alone do not add the extension to the pi.dev package gallery.
 
 ## Compatibility limits / outstanding decision
 

@@ -26,7 +26,15 @@ export function exchangeReply(entry) {
   const data = entry.data;
   if (typeof data?.message !== 'string' || typeof data.agent !== 'string'
     || typeof data.runId !== 'string' || typeof data.requestId !== 'string') return;
-  return { text: data.message, peer: data.agent, headline: `reply sent to ${data.agent}` };
+  if (data.childIndex !== undefined && (!Number.isInteger(data.childIndex) || data.childIndex < 0)
+    || data.childTarget !== undefined && typeof data.childTarget !== 'string') return;
+  const body = [
+    `Request: ${data.requestId}`, `Run: ${data.runId}`,
+    ...(data.childIndex !== undefined ? [`Child index: ${data.childIndex}`] : []),
+    ...(data.childTarget ? [`Child target: ${data.childTarget}`] : []),
+    '', data.message,
+  ].join('\n');
+  return { text: data.message, body, peer: data.agent, headline: `reply sent to ${data.agent}` };
 }
 
 export function exchangeTool(name, args, result) {

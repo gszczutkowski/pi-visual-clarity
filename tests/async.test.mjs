@@ -25,11 +25,23 @@ test('semantic fixture: 2 features · 6 steps · 3/6 done, scrolling cannot chan
 test('execution, verdict, acceptance, requested and actual model never collapse into success', () => {
   const row = runFields({ agent: 'worker', execution: { status: 'completed' }, acceptance: { status: 'rejected' }, model: 'launch-model', resolvedModel: { provider: 'own', model: 'actual' }, structuredOutput: { status: 'changes_required', summary: 'Fix input' } }, 'r', 'coordinator');
   assert.equal(row.model, 'own/actual'); assert.equal(row.requestedModel, 'launch-model'); assert.equal(row.parentDecision, undefined);
-  assert.match(prepareRows(new Map([['r', row]]))[0].text, /own\/actual · requested launch-model.*acceptance: rejected/);
+  assert.match(prepareRows(new Map([['r', row]]))[0].text, / · actual · acceptance: rejected$/);
   assert.equal(runFields({ model: 'launch-only', exitCode: 0 }, 'x').model, undefined);
   assert.equal(runFields({ exitCode: 0, finalOutput: 'complete' }, 'x').workOutcome, undefined);
   assert.equal(stateLabel({ executionState: 'completed', parentId: 'p' }).explanation, 'wynik nieodnotowany');
   assert.equal(stateLabel({ executionState: 'detached' }).symbol, '?');
+});
+test('compact model names prefer actual models and fall back to requested models', () => {
+  for (const [model, requestedModel, expected] of [
+    [undefined, 'openai-codex/gpt-6.2-sol', 'gpt-6.2-sol'],
+    ['provider/actual', 'provider/requested', 'actual'],
+    ['plain-model', undefined, 'plain-model'],
+    ['provider/family/model', undefined, 'family/model'],
+    [undefined, undefined, undefined],
+  ]) {
+    const row = { id: 'r', role: 'worker', label: 'Task', executionState: 'running', model, requestedModel, thinking: 'high', turns: 25 };
+    assert.equal(prepareRows(new Map([['r', row]]))[0].text, `󰢻 Task${expected ? ` · ${expected}` : ''} · high · 25 turns`);
+  }
 });
 test('bounded snapshot, scoped step IDs, wrappers flattened, sparse snapshots retain richer terminal evidence', () => {
   const snapshot = { kind: 'pi-subagents.async-status-snapshot', version: 1, omitted: { runs: 1 }, runs: ['left', 'right'].map(id => ({ id, kind: 'workflow', children: [{ id: 'step:0', kind: 'step', agent: 'reviewer', state: 'running', model: 'launch' }] })) };
@@ -62,7 +74,7 @@ test('sparse terminal notification cannot freeze a UUID label or unknown role ov
   const row = store.runs.get('run');
   assert.equal(row.label, 'Przegląd'); assert.equal(row.role, 'reviewer');
   assert.equal(row.executionState, 'completed'); assert.equal(row.durationMs, 189000);
-  assert.match(prepareRows(store.runs)[0].text, /Przegląd · requested p\/model · high · 4 turns · 189s/);
+  assert.match(prepareRows(store.runs)[0].text, /Przegląd · model · high · 4 turns · 189s/);
   assert.deepEqual(store.counts(), { features: 0, steps: 1, done: 1, incomplete: false });
   adapter.dispose();
 });

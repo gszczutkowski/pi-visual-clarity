@@ -3,7 +3,7 @@ import { Container, Text, visibleWidth, truncateToWidth, wrapTextWithAnsi } from
 const isImageLine = line => /\x1b(?:_G|\]1337;File=)/.test(line);
 const COPY = '󰆏', COPIED = '';
 const ink = (code, text) => `\x1b[38;2;${code}m${text}\x1b[0m`;
-export const colors = { prompt: '100;170;225', answer: '88;165;104', activity: '167;139;202', exchange: '211;161;66', error: '220;72;72' };
+export const colors = { prompt: '100;170;225', answer: '88;165;104', activity: '167;139;202', exchange: '211;161;66', error: '220;72;72', warning: '184;134;11' };
 export const plain = text => new Text(text, 0, 0);
 export function vertical(children) { const result = new Container(); children.forEach(c => result.addChild(c)); return result; }
 

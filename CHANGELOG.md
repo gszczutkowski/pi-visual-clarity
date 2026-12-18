@@ -4,6 +4,18 @@
 
 - Support Pi 1.10.0 transcript rendering and in-place editor navigation alongside Pi 1.8.0; retain version, layout and foreign-owner guards, and test both host versions in CI.
 
+- Frame native `Error:` notices and provider failures in red `Error` cards, and `Warning:` notices in dark-yellow `Warning` cards; retain partial answers and full diagnostic text.
+
+- Reveal recognized subagent messages and supervisor replies in one expansion, without a nested `[subagent]` title; preserve reply routing details and message-only copying.
+
+- Shorten Async activity model labels to the model name, without the provider prefix or `requested`; prefer the actual model when known.
+
+- Color footer thinking levels light blue for `minimal`/`low`, orange for `high`/`xhigh`, and red for `max`.
+
+- Show remaining account allowance instead of usage in all footer layouts; warn in orange below 40% and red at 10% or less.
+
+- Publish the package version automatically after checks pass on `main`, with manual dispatch and existing tag support; skip already published versions and refuse conflicting unpublished tags.
+
 ## [0.2.0]
 
 - Organize implementation by feature and update architecture and acceptance documentation.

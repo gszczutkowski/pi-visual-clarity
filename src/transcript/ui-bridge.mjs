@@ -1,4 +1,4 @@
-import { VERSION, UserMessageComponent, AssistantMessageComponent, ToolExecutionComponent, CustomMessageComponent } from '@earendil-works/pi-coding-agent';
+import { VERSION, UserMessageComponent, AssistantMessageComponent, ToolExecutionComponent, CustomMessageComponent, getMarkdownTheme } from '@earendil-works/pi-coding-agent';
 import { Container, Markdown, Spacer, Text, stripTerminalSequences } from '@earendil-works/pi-tui';
 import { conversation } from './conversation.mjs';
 import { exchangeMessage, exchangeTool, exchangeReply } from './subagent-exchanges.mjs';
@@ -47,6 +47,27 @@ function part(row, kind) {
       return content.render(width);
     },
     handleMouse(event) { return content?.handleMouse(event); },
+  };
+}
+
+function framedNotice(row) {
+  if (row instanceof AssistantMessageComponent && row.lastMessage?.stopReason === 'error') {
+    return vertical(row.children.map(child => child === row.contentContainer
+      ? vertical(child.children.map(framedNotice)) : child));
+  }
+  if (!(row instanceof Text)) return row;
+  return {
+    invalidate() { row.invalidate(); },
+    render(width) {
+      const native = row.render(width); // ThemedText refreshes its source on render.
+      const text = stripTerminalSequences(row.text);
+      const match = /^(Error|Warning):\s*/.exec(text);
+      if (!match) return native;
+      return frame(plain(text.slice(match[0].length)), {
+        title: match[1], color: colors[match[1].toLowerCase()],
+      }).render(width);
+    },
+    handleMouse(event) { return row.handleMouse?.(event); },
   };
 }
 
@@ -108,7 +129,7 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
         records.push(exchange ? { id: key, kind: 'exchange', ...exchange } : { id: key, kind: 'tool' });
       } else if (row instanceof CustomMessageComponent && row.message) {
         const exchange = exchangeMessage(row.message);
-        records.push(exchange ? { id: key, kind: 'exchange', ...exchange, wake: wakes.has(row.message.details) } : { id: key, kind: 'notice' });
+        records.push(exchange ? { id: key, kind: 'exchange', ...exchange, body: exchange.text, wake: wakes.has(row.message.details) } : { id: key, kind: 'notice' });
       } else {
         const exchange = exchangeReply(row.entry);
         records.push(exchange ? { id: key, kind: 'exchange', ...exchange } : { id: key, kind: 'notice' });
@@ -141,7 +162,10 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     }
     if (r.kind === 'exchange') {
       const native = handles.get(r.id);
-      const body = heading(r.headline, true, () => expanded(r.id), () => toggle(r.id), native, '176;176;176');
+      // Recognized messages have one disclosure owner, not a nested native toggle.
+      const content = r.body === undefined ? native
+        : vertical([new Spacer(1), new Markdown(stripTerminalSequences(r.body), 0, 0, getMarkdownTheme())]);
+      const body = heading(r.headline, true, () => expanded(r.id), () => toggle(r.id), content, '176;176;176');
       return frame(body, { title: r.peer, color: colors.exchange, inset: true, source: () => r.text,
         copy: value => doCopy(r.id, value), feedback: () => feedback(r.id) });
     }
@@ -157,7 +181,7 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       if (s.kind === 'answer') return framedSource('answer', s.id, s.text, part(handles.get(s.id), 'text'));
       if (s.kind === 'activity') return frame(vertical(s.items.map(item)), { title: 'Agent activity', color: colors.activity });
       if (s.kind === 'exchange') return item(s);
-      return handles.get(s.id); // Unknown notices and interrupted partial answers keep their native renderer.
+      return framedNotice(handles.get(s.id)); // Keep native content; frame only explicit Error/Warning text.
     }).filter(Boolean);
     view = vertical(components);
     return view.render(width);

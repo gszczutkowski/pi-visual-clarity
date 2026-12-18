@@ -22,8 +22,7 @@ export function prepareRows(runs) {
     visited.add(row.id);
     const state = stateLabel(row), facts = [state.explanation];
     if (row.role !== 'coordinator') {
-      facts.push(row.model);
-      if (row.requestedModel && row.requestedModel !== row.model) facts.push(`requested ${row.requestedModel}`);
+      facts.push((row.model ?? row.requestedModel)?.replace(/^[^/]+\//, ''));
       facts.push(row.thinking, row.turns === undefined ? undefined : `${row.turns} turns`, row.tokens === undefined ? undefined : `${row.tokens} token`, row.durationMs === undefined ? undefined : `${Math.round(row.durationMs / 1000)}s`);
     }
     if (row.acceptance === 'rejected' && row.workOutcome !== 'rejected' && row.executionState !== 'rejected') facts.push('acceptance: rejected');

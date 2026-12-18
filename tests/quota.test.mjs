@@ -14,12 +14,12 @@ const weekly = { used_percent: 34, reset_at: reset / 1000, limit_window_seconds:
 const codex = { rate_limit: { primary_window: { ...weekly, used_percent: 10, limit_window_seconds: 18000 }, secondary_window: weekly } };
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('Codex weekly percent, duration and exact requested footer', () => {
+test('Codex weekly usage, duration and remaining-allowance footer', () => {
   const fact = parseQuota('openai-codex', codex);
   assert.deepEqual(fact, { label: 'Codex', percent: 34, resetAt: reset, window: '7d0h' });
   const lines = footerVariant({ model: 'gpt-6.1-sol', thinking: 'medium', input: 228500, output: 3200, contextPercent: 6.9,
     quota: { ...fact, resetIn: duration((reset - now) / 1000) } }, 'full');
-  assert.equal(lines[1], ' gpt-6.1-sol •  medium • 󰕒 228.5k • 󰇚 3.2k • 󰈸 6.9% • Codex 7d0h [▰▰▰▱▱▱▱▱] 34% • 󰑐 1d18h');
+  assert.equal(lines[1], ' gpt-6.1-sol •  medium • 󰕒 228.5k • 󰇚 3.2k • 󰈸 6.9% • Codex 7d0h [▰▰▰▰▰▱▱▱] 66% • 󰑐 1d18h');
   assert.equal(duration(18000), '5h0m'); assert.equal(duration(59), '1m');
 });
 test('Claude weekly first, short fallback, unknown reset is omitted', () => {

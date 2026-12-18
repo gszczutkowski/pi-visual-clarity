@@ -58,7 +58,7 @@ test('live tool updates carry launch labels and model requests into Async activi
     agent: 'worker', sessionName: 'Live implementation', model: 'p/model', thinking: 'high',
   }, partialResult: { details: { asyncId: 'live-run', mode: 'single', results: [] } } });
   const panel = h.widget.render(160).join('\n');
-  assert.match(panel, /Live implementation · requested p\/model · high/);
+  assert.match(panel, /Live implementation · model · high/);
   assert.doesNotMatch(panel, /󰢻 live-run/);
   h.handlers.get('session_shutdown')({}, h.ctx); h.server();
 });
@@ -73,7 +73,7 @@ test('footer account limits follow model selection and clarity off aborts outsta
     return new Promise((_resolve, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
   });
   h.handlers.get('session_start')({}, h.ctx); await flush();
-  assert.match(h.footer.render(300).join('\n'), /Codex 7d0h .*34%/);
+  assert.match(h.footer.render(300).join('\n'), /Codex 7d0h .*66%/);
   h.handlers.get('agent_settled')({}, h.ctx); await flush(); assert.equal(calls, 1);
   h.ctx.model = { provider: 'anthropic', id: 'claude-fixture' };
   h.handlers.get('model_select')({}, h.ctx); await flush();

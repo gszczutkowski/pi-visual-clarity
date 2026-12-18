@@ -37,14 +37,15 @@ test('footer chooses FIRST fitting variant based on BOTH terminal-cell line widt
   }
 });
 test('footer colors thinking and utilization at exact thresholds without coloring adjacent fields', () => {
-  const red = '\x1b[38;2;220;72;72m', orange = '\x1b[38;2;230;150;50m', reset = '\x1b[0m';
+  const red = '\x1b[38;2;220;72;72m', orange = '\x1b[38;2;230;150;50m', blue = '\x1b[38;2;100;170;225m', reset = '\x1b[0m';
   for (const variant of variants) {
-    for (const thinking of ['off', 'minimal', 'low', 'medium', 'high', 'xhigh']) {
-      const line = footerVariant({ thinking }, variant)[1];
-      const text = `${variant === 'd' ? '' : ' '}${thinking}`;
-      assert.equal(line, ['high', 'xhigh'].includes(thinking) ? `${red}${text}${reset}` : text);
+    for (const [thinking, color] of [['off', ''], ['minimal', blue], ['low', blue], ['medium', ''], ['high', orange], ['xhigh', orange], ['max', red], ['unknown', '']]) {
+      const line = footerVariant({ model: 'model', thinking }, variant)[1];
+      const space = variant === 'd' ? '' : ' ';
+      const text = `${space}${thinking}`;
+      assert.equal(line, `${space}model • ` + (color ? `${color}${text}${reset}` : text));
     }
-    for (const percent of [0, 39.9, 40, 49.9, 50, 79.9, 80, 100]) {
+    for (const percent of [0, 34.2, 39.9, 40, 49.9, 50, 60, 60.1, 79.9, 80, 89.9, 90, 90.1, 100, 120]) {
       const data = { model: 'model', contextPercent: percent, quota: { label: 'Codex', window: '7d0h', percent, resetIn: '1d12h' } };
       const fields = footerVariant(data, variant)[1].split(' • ');
       assert.equal(fields.shift(), '' + (variant === 'd' ? '' : ' ') + 'model');
@@ -54,11 +55,11 @@ test('footer colors thinking and utilization at exact thresholds without colorin
         assert.equal(fields.shift(), color ? `${color}${text}${reset}` : text);
       }
       if (!['e', 'f'].includes(variant)) {
-        const quota = fields.shift(), color = percent >= 80 ? red : percent >= 50 ? orange : '';
-        if (variant === 'full') {
-          assert.ok(quota.startsWith('Codex 7d0h ' + color + '['));
-          assert.ok(quota.endsWith(`] ${percent}%` + (color ? reset : '')));
-        } else assert.equal(quota, color ? `${color}${percent}%${reset}` : `${percent}%`);
+        const remaining = Math.max(0, Number((100 - percent).toFixed(1)));
+        const quota = fields.shift(), color = remaining <= 10 ? red : remaining < 40 ? orange : '';
+        const bar = '▰'.repeat(Math.round(remaining * 8 / 100)).padEnd(8, '▱');
+        const text = variant === 'full' ? `[${bar}] ${remaining}%` : `${remaining}%`;
+        assert.equal(quota, (variant === 'full' ? 'Codex 7d0h ' : '') + (color ? `${color}${text}${reset}` : text));
         if (['full', 'a'].includes(variant)) assert.equal(fields.shift(), '󰑐 1d12h');
       }
       assert.deepEqual(fields, []);
