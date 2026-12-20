@@ -1,12 +1,55 @@
 import { stripVTControlCharacters } from 'node:util';
 import { truncateToWidth } from '@earendil-works/pi-tui';
+import { isRecord } from '../compat.mjs';
 
 export const list = x => Array.isArray(x) ? x : [];
-export const record = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
+export const record = x => isRecord(x) ? x : {};
 export const nativeId = x => typeof x === 'string' && /^[\w.:-]{1,160}$/.test(x) && x !== 'unavailable' && !/^step:\d+$/.test(x) ? x : undefined;
 export const stageId = (owner, key) => typeof key === 'string' && /^[\w.:-]{1,160}$/.test(key) ? `${owner}/${key}` : undefined;
 const number = x => typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : undefined;
 const text = x => typeof x === 'string' && x.trim() ? x.trim() : undefined;
+const agentStep = step => isRecord(step) && text(step.agent) && (step.task === undefined || typeof step.task === 'string');
+const steps = (value, valid) => Array.isArray(value) && value.length > 0 && Array.from(value).every(valid);
+// An unknown argument shape cannot establish launch provenance.
+export function launchMode(args) {
+  if (!isRecord(args)) return;
+  // Saved calls precede pi-subagents 0.90.0's placeholder and options lowering.
+  args = Object.fromEntries(Object.entries(args).filter(([key, value]) => value !== 'null' && !(key === 'workflow' && value === 'false')));
+  const rawAction = args.action;
+  if (rawAction !== undefined || Object.hasOwn(args, 'action')) {
+    const action = text(rawAction);
+    if (!action) return;
+    if (action !== 'resume') return 'management';
+    if (text(args.id ?? args.runId ?? args.dir)) return 'resume';
+    return;
+  }
+  if (args.task !== undefined && typeof args.task !== 'string') return;
+  const kinds = [];
+  if (args.agent !== undefined) {
+    if (!agentStep(args)) return;
+    kinds.push('single');
+  }
+  if (args.tasks !== undefined) {
+    if (!steps(args.tasks, step => agentStep(step) && typeof step.task === 'string')) return;
+    kinds.push('parallel');
+  }
+  if (args.chain !== undefined) {
+    if (!steps(args.chain, step => isRecord(step) && (step.parallel === undefined ? agentStep(step) :
+      step.agent === undefined && steps(step.parallel, child => agentStep(child) && typeof child.task === 'string')))) return;
+    kinds.push('chain');
+  }
+  const { options, workflow, workflowScript } = args;
+  if (options !== undefined && !isRecord(options)) return;
+  const script = options?.script === 'null' ? undefined : options?.script;
+  if (script !== undefined) {
+    if (!text(script) || workflowScript !== undefined || workflow !== undefined && workflow !== true && workflow !== 'true') return;
+    kinds.push('workflow');
+  } else if (workflow !== undefined || workflowScript !== undefined) {
+    if (workflow !== true && !text(workflow) && !text(workflowScript)) return;
+    kinds.push('workflow');
+  }
+  if (kinds.length === 1) return kinds[0];
+}
 const states = new Set(['queued', 'pending', 'running', 'complete', 'completed', 'failed', 'partial', 'paused', 'stopped', 'rejected', 'detached']);
 const outcomes = new Set(['complete', 'passed', 'failed', 'partial', 'changes_required', 'rejected', 'blocked', 'not_verified', 'stopped']);
 const ledger = new Set(['pending', 'not-required', 'claimed', 'attested', 'checked', 'verified', 'rejected', 'review-required', 'reviewed', 'accepted']);
@@ -45,10 +88,16 @@ function title(r, id, agent) {
 }
 const modelName = value => text(value) && /^[\w./:+@-]{1,160}$/.test(value) && !/^(?:\/|\.|[a-z]:\/)/i.test(value) ? value : undefined;
 
-export function runFields(raw, id, parentId, rank = 1, source = 'structuredOutput') {
+export function incompleteOutput(raw, malformed) {
+  const flags = [raw.outputPartial, raw.structuredOutputFailed];
+  if (flags.some(flag => flag !== undefined && typeof flag !== 'boolean')) malformed?.();
+  return flags.some(flag => flag !== undefined && flag !== false);
+}
+
+export function runFields(raw, id, parentId, rank = 1, source = 'structuredOutput', malformed) {
   const r = record(raw), output = record(r.structuredOutput);
-  const valid = source !== 'metadata' && (r.structuredOutputFailed === undefined || r.structuredOutputFailed === false) &&
-    !r.outputPartial && outcomes.has(output.status) && (output.summary === undefined || typeof output.summary === 'string') &&
+  const complete = !incompleteOutput(r, malformed);
+  const valid = source !== 'metadata' && complete && outcomes.has(output.status) && (output.summary === undefined || typeof output.summary === 'string') &&
     (output.reason === undefined || typeof output.reason === 'string');
   const outcome = valid && (text(output.summary) || text(output.reason) || source === 'observer') ? output.status : undefined;
   const resolved = record(r.resolvedModel);
@@ -58,7 +107,7 @@ export function runFields(raw, id, parentId, rank = 1, source = 'structuredOutpu
   const actual = modelId && `${resolvedId ? resolved.provider : reply.provider}/${modelId}`;
   const agent = display(r.agent) ?? display(r.role);
   const executionState = [r.execution?.status, r.status, r.state, r.progress?.status].find(s => states.has(s)) ??
-    (r.stopped ? 'stopped' : r.detached ? 'detached' : Number.isInteger(r.exitCode) ? r.exitCode === 0 ? 'completed' : 'failed' : undefined);
+    (r.stopped === true ? 'stopped' : r.detached === true ? 'detached' : Number.isInteger(r.exitCode) ? r.exitCode === 0 ? 'completed' : 'failed' : undefined);
   return { id, parentId, role: role(agent), ...title(r, id, agent), startedAt: number(r.startedAt),
     featureId: text(r.planTask?.taskId), executionState, stateRank: states.has(r.execution?.status) ? rank + 1 : rank,
     workOutcome: outcome, outcomeRank: rank, outcomeSource: outcome ? source : undefined,
@@ -73,17 +122,32 @@ export function runFields(raw, id, parentId, rank = 1, source = 'structuredOutpu
 }
 
 export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = new Map(), enriched = false) {
-  const rows = [], reasons = [];
-  if (snapshot?.kind !== 'pi-subagents.async-status-snapshot' || snapshot.version !== 1 || !Array.isArray(snapshot.runs)) return { rows, reasons: ['snapshot unavailable'] };
-  const limited = snapshot.omitted?.children;
-  if (snapshot.omitted?.runs || limited || snapshot.omitted?.byteLimitExceeded) reasons.push('bounded snapshot; counters are lower bounds');
+  const rows = [], reasons = new Set();
+  if (snapshot?.kind !== 'pi-subagents.async-status-snapshot' || snapshot.version !== 1 || !Array.isArray(snapshot.runs))
+    return { rows, reasons: ['snapshot unavailable'], incompatible: true };
+  let incompatible = false;
+  const malformed = () => { incompatible = true; reasons.add('invalid snapshot data omitted'); };
+  const { omitted } = snapshot;
+  if (omitted !== undefined && (!isRecord(omitted) || [omitted.runs, omitted.children].some(n => n !== undefined && number(n) === undefined) ||
+      omitted.byteLimitExceeded !== undefined && typeof omitted.byteLimitExceeded !== 'boolean')) malformed();
+  const limited = incompatible || Boolean(omitted?.children);
+  if (omitted?.runs || limited || omitted?.byteLimitExceeded) reasons.add('bounded or incomplete snapshot; counters are lower bounds');
   const visited = new WeakSet();
+  function validNode(node, owner) {
+    if (!isRecord(node) || !['step', 'subagent', 'workflow'].includes(node.kind) ||
+        !(node.kind === 'step' ? owner && stageId(owner, node.id) : nativeId(node.id))) { malformed(); return false; }
+    return true;
+  }
+  function childrenOf(node, owner) {
+    if (node.children !== undefined && !Array.isArray(node.children)) malformed();
+    return list(node.children).filter(child => child?.kind !== 'host-step' && validNode(child, owner));
+  }
   function walk(node, parentId, owner) {
-    const step = node?.kind === 'step';
-    const id = step && owner ? stageId(owner, node.id) : nativeId(node?.id);
-    if (!id || !['step', 'subagent', 'workflow'].includes(node.kind) || visited.has(node)) { reasons.push('invalid or duplicate snapshot node'); return; }
+    const step = node.kind === 'step';
+    const id = step ? stageId(owner, node.id) : nativeId(node.id);
+    if (visited.has(node)) { malformed(); return; }
     visited.add(node);
-    const children = list(node.children).filter(c => c?.kind !== 'host-step');
+    const children = childrenOf(node, id);
     const steps = children.filter(c => c?.kind === 'step');
     const mode = modes.get(id) ?? knownRuns.get(id)?.mode ?? (enriched ? node.mode : undefined);
     const agent = node.agent ?? node.role ?? knownRuns.get(id)?.role;
@@ -99,22 +163,29 @@ export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = n
           (!agent || agent === 'other' || !s.agent || role(s.agent) === role(agent))) : [];
     const self = ownSteps[0];
     const data = self ?? node;
+    let outcome;
+    if (enriched) {
+      const ownerIncomplete = incompleteOutput(node, malformed);
+      const selfIncomplete = self && incompleteOutput(self, malformed);
+      if (!ownerIncomplete && !selfIncomplete) outcome = node.outcome ?? data.outcome;
+    }
     const fields = runFields({ agent: data.agent ?? node.agent ?? node.role,
       label: enriched && node.label !== node.agent ? node.label : self?.label ?? (step ? node.label : undefined),
       state: node.state ?? data.state, startedAt: data.startedAt ?? node.startedAt, endedAt: data.endedAt ?? node.endedAt,
       activity: data.activity ?? node.activity, model: data.model, thinking: data.thinking,
-      structuredOutput: enriched ? node.outcome ?? data.outcome : undefined }, id, parentId, 1, 'observer');
+      structuredOutput: outcome }, id, parentId, 1, 'observer');
     if (self) fields.selfStep = true;
     rows.push(fields);
     for (const child of children) {
       if (ownSteps.includes(child)) {
-        for (const nested of list(child.children)) if (nested?.kind !== 'host-step') walk(nested, id, id);
+        for (const nested of childrenOf(child, id)) walk(nested, id, id);
       } else walk(child, id, id);
     }
   }
   for (const root of snapshot.runs) {
-    if (anchors.has(root?.id)) walk(root);
-    else reasons.push('unbound snapshot roots omitted; branch attribution unknown');
+    if (root?.kind === 'host-step' || !validNode(root)) continue;
+    if (anchors.has(root.id)) walk(root);
+    else reasons.add('unbound snapshot roots omitted; branch attribution unknown');
   }
-  return { rows, reasons };
+  return { rows, reasons: [...reasons], incompatible };
 }

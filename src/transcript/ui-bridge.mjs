@@ -5,6 +5,7 @@ import { exchangeMessage, exchangeTool, exchangeReply } from './subagent-exchang
 import { sourceText, visibleThinking } from '../pi-adapter.mjs';
 import { colors, frame, heading, plain, vertical } from '../frames.mjs';
 import { copySource } from './clipboard.mjs';
+import { attempt, compatibilityWarnings, effect, isRecord, notify, syncResult } from '../compat.mjs';
 
 // The ONLY private transcript dependency; verified against Pi 1.8.0 and 1.10.0 components.
 export function locateTranscript(tui, version = VERSION, onUnsupported) {
@@ -12,12 +13,12 @@ export function locateTranscript(tui, version = VERSION, onUnsupported) {
   let reason;
   if (!['1.8.0', '1.10.0'].includes(version)) reason = 'unsupported version; supported: 1.8.0, 1.10.0';
   else if (!doc) reason = 'document missing at root child 0';
-  else if (doc.constructor !== Container) reason = `expected native Container at root child 0; found ${doc.constructor?.name ?? typeof doc} (constructor mismatch)`;
+  else if (doc.constructor !== Container) reason = 'expected native Container at root child 0 (constructor mismatch)';
   else if (!Array.isArray(doc.children)) reason = 'expected document children array';
-  else if (doc.children.length !== 3) reason = `expected 3 document containers; found ${doc.children.length}`;
+  else if (doc.children.length !== 3) reason = 'expected 3 document containers';
   else {
     const index = doc.children.findIndex(child => child?.constructor !== Container);
-    if (index !== -1) reason = `expected native Container at document child ${index}; found ${doc.children[index]?.constructor?.name ?? typeof doc.children[index]} (constructor mismatch)`;
+    if (index !== -1) reason = `expected native Container at document child ${index} (constructor mismatch)`;
   }
   if (reason) { onUnsupported?.(reason); return; }
   return doc.children[2];
@@ -103,16 +104,23 @@ function framedNotice(row, makeFrame) {
   };
 }
 
-export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource } = {}) {
-  const chat = locateTranscript(tui, version, reason => ctx.ui.notify(`pi-visual-clarity: transcript disabled: Pi ${version}; ${reason}. Native view retained.`, 'warning'));
+export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource, warn = compatibilityWarnings(() => ctx) } = {}) {
+  const unavailable = reason => warn('transcript', `${reason}. Native view retained.`);
+  const chat = attempt(() => locateTranscript(tui, version, reason => unavailable(`Pi ${/^\d+\.\d+\.\d+$/.test(version) ? version : VERSION}; ${reason}`)),
+    () => unavailable('Pi transcript layout could not be read'));
   if (!chat) return;
   const nativeRender = chat.render, nativeMouse = chat.handleMouse;
   if (nativeRender !== Container.prototype.render || nativeMouse !== Container.prototype.handleMouse) {
-    ctx.ui.notify('pi-visual-clarity: another extension owns transcript rendering; native/foreign view retained', 'warning');
-    return;
+    unavailable('another extension owns transcript rendering'); return;
+  }
+  const toolExpansion = () => syncResult(ctx.ui.getToolsExpanded());
+  let globalExpanded = attempt(toolExpansion);
+  if (typeof globalExpanded !== 'boolean' || typeof tui.requestRender !== 'function' || !Array.isArray(chat.children)) {
+    unavailable('Pi transcript hooks unavailable'); return;
   }
   const ids = new WeakMap(), copies = new Map(), overrides = new Map(), errors = [];
-  let serial = 0, active = true, view, globalExpanded = ctx.ui.getToolsExpanded(), busy = false;
+  let serial = 0, active = true, view, busy = false;
+  const redraw = () => effect(() => tui.requestRender(), failed);
   const id = row => { if (!ids.has(row)) ids.set(row, `native:${++serial}`); return ids.get(row); };
   const wakes = new WeakSet();
   const feedback = key => copies.get(key)?.status;
@@ -122,10 +130,25 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     try { status = await copy(text); } catch { status = 'failed'; }
     if (!active || copies.get(key)?.request !== request) return;
     copies.set(key, { text, status });
-    if (status !== 'confirmed') ctx.ui.notify(status === 'failed' ? 'Copy failed' : 'Copy sent; clipboard delivery unconfirmed', status === 'failed' ? 'error' : 'info');
-    tui.requestRender();
+    if (status !== 'confirmed') notify(ctx, status === 'failed' ? 'Copy failed' : 'Copy sent; clipboard delivery unconfirmed', status === 'failed' ? 'error' : 'info');
+    redraw();
   };
   const handles = new Map();
+  function exchangeRecord(id, read, fallback, wake = false) {
+    const malformed = () => {
+      warn('transcript', 'incompatible subagent exchange fields; native row or validated text retained.');
+      return { id, kind: 'notice', nativeOnly: true };
+    };
+    let exchange;
+    try { exchange = syncResult(read()); } catch { return malformed(); }
+    if (exchange === undefined) return { id, kind: fallback };
+    if (!isRecord(exchange) || typeof exchange.peer !== 'string' || typeof exchange.headline !== 'string' ||
+        typeof (exchange.body ?? exchange.text) !== 'string' ||
+        exchange.resultText !== undefined && typeof exchange.resultText !== 'string') return malformed();
+    if (typeof exchange.text !== 'string') malformed();
+    return { id, kind: 'exchange', peer: exchange.peer, headline: exchange.headline, body: exchange.body ?? exchange.text,
+      text: typeof exchange.text === 'string' ? exchange.text : undefined, resultText: exchange.resultText, wake };
+  }
   function readRows() {
     handles.clear();
     const records = [];
@@ -166,21 +189,18 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
           records.push({ id: errorKey, kind: 'notice' });
         }
       } else if (row instanceof ToolExecutionComponent) {
-        const exchange = exchangeTool(row.toolName, row.args, row.result, row.isPartial);
-        records.push(exchange ? { id: key, kind: 'exchange', ...exchange } : { id: key, kind: 'tool' });
+        records.push(exchangeRecord(key, () => exchangeTool(row.toolName, row.args, row.result, row.isPartial), 'tool'));
       } else if (row instanceof CustomMessageComponent && row.message) {
-        const exchange = exchangeMessage(row.message);
-        records.push(exchange ? { id: key, kind: 'exchange', ...exchange, wake: wakes.has(row.message.details) } : { id: key, kind: 'notice' });
+        records.push(exchangeRecord(key, () => exchangeMessage(row.message), 'notice', wakes.has(row.message.details)));
       } else {
-        const exchange = exchangeReply(row.entry);
-        records.push(exchange ? { id: key, kind: 'exchange', ...exchange } : { id: key, kind: 'notice' });
+        records.push(exchangeRecord(key, () => exchangeReply(row.entry), 'notice'));
       }
       if (!(row instanceof AssistantMessageComponent)) for (const error of errors.filter(e => e.anchor === row)) records.push(error.record);
     }
     return records;
   }
   function expanded(key) { return overrides.get(key) ?? globalExpanded; }
-  const toggle = key => { overrides.set(key, !expanded(key)); tui.requestRender(); };
+  const toggle = key => { overrides.set(key, !expanded(key)); redraw(); };
   function copyFrame(key, text, child, options) {
     if (copies.get(key)?.text !== text) copies.delete(key);
     return frame(child, { ...options, source: () => text,
@@ -204,17 +224,20 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     }
     if (r.kind === 'exchange') {
       // Recognized text exchanges have one disclosure owner, not a nested native toggle.
-      const content = vertical([new Spacer(1), plain(stripTerminalSequences(r.body ?? r.text)),
+      const content = vertical([new Spacer(1), plain(stripTerminalSequences(r.body)),
         ...(r.resultText ? [new Spacer(1), plain('Result:'), plain(stripTerminalSequences(r.resultText))] : [])]);
       const body = heading(r.headline, true, () => expanded(r.id), () => toggle(r.id), content, '176;176;176');
-      return frame(body, { title: r.peer, color: colors.exchange, inset: true, source: () => r.text,
-        copy: value => doCopy(r.id, value), feedback: () => feedback(r.id) });
+      const options = { title: r.peer, color: colors.exchange, inset: true };
+      if (typeof r.text === 'string') return copyFrame(r.id, r.text, body, options);
+      copies.delete(r.id);
+      return frame(body, options);
     }
     return handles.get(r.id);
   }
-  const render = function(width) {
-    if (!active) return nativeRender.call(chat, width);
-    if (ctx.ui.getToolsExpanded() !== globalExpanded) { globalExpanded = ctx.ui.getToolsExpanded(); overrides.clear(); }
+  function paint(width) {
+    const expanded = toolExpansion();
+    if (typeof expanded !== 'boolean') throw new TypeError('Invalid tool expansion state');
+    if (expanded !== globalExpanded) { globalExpanded = expanded; overrides.clear(); }
     const records = readRows();
     const projected = conversation(records);
     const components = projected.map(s => {
@@ -222,30 +245,57 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       if (s.kind === 'answer') return copyFrame(s.id, s.text, part(handles.get(s.id), 'text'), { title: 'Agent answer', color: colors.answer });
       if (s.kind === 'activity') return frame(vertical(s.items.map(item)), { title: 'Agent activity', color: colors.activity });
       if (s.kind === 'exchange') return item(s);
+      if (s.nativeOnly) {
+        copies.delete(s.id); overrides.delete(s.id);
+        return handles.get(s.id);
+      }
       return framedNotice(handles.get(s.id), (text, title) => copyFrame(s.id, text, plain(text), {
         title, color: colors[title.toLowerCase()],
       })); // Keep native content; frame only explicit Error/Warning text.
     }).filter(Boolean);
     view = vertical(components);
     return view.render(width);
-  };
-  const mouse = function(event) {
-    if (!active) return nativeMouse?.call(chat, event);
+  }
+  function render(width) {
+    if (active) {
+      try {
+        const lines = paint(width);
+        if (Array.isArray(lines) && !lines.includes(undefined) && lines.every(line => typeof line === 'string')) return lines;
+      } catch { /* Do not catch errors from the native fallback below. */ }
+      failed();
+    }
+    return nativeRender.call(this, width);
+  }
+  function mouse(event) {
+    if (!active) return nativeMouse?.call(this, event);
     if (tui.mode !== 'fullscreen') return;
-    return view?.handleMouse(event);
-  };
-  chat.render = render; chat.handleMouse = mouse;
+    return attempt(() => {
+      if (chat.render !== render || chat.handleMouse !== mouse) { view = undefined; return; }
+      return syncResult(view?.handleMouse(event));
+    }, failed);
+  }
+  const descriptors = new Map(['render', 'handleMouse'].map(key => [key, Object.getOwnPropertyDescriptor(chat, key)]));
+  function dispose() {
+    if (!active) return;
+    active = false; errors.length = 0; copies.clear(); overrides.clear(); handles.clear(); view = undefined;
+    for (const [key, wrapper] of [['render', render], ['handleMouse', mouse]]) attempt(() => {
+      if (chat[key] !== wrapper) return;
+      const descriptor = descriptors.get(key);
+      if (descriptor) Object.defineProperty(chat, key, descriptor); else delete chat[key];
+    }, () => unavailable('Pi transcript hooks could not be restored'));
+  }
+  function failed() { dispose(); unavailable('render or input hook failed'); }
+  try { chat.render = render; chat.handleMouse = mouse; } catch { failed(); return; }
   return {
     setBusy(value) { busy = value; },
-    observeWake(message) { if (message?.details && typeof message.details === 'object') wakes.add(message.details); },
-    copyLatest(kind) {
+    observeWake(message) { if (active && isRecord(message?.details)) wakes.add(message.details); },
+    copyLatest: kind => active && attempt(() => {
       const sections = conversation(readRows());
       const row = sections.findLast(r => r.kind === kind);
       if (row?.text !== undefined) return doCopy(row.id, row.text);
-      ctx.ui.notify(`No ${kind} source in this branch`, 'warning');
-    },
-    savedError(record) {
-      if (!active || !busy) return;
+      notify(ctx, `No ${kind} source in this branch`, 'warning');
+    }, failed),
+    savedError: record => active && busy && attempt(() => {
       const rows = readRows().filter(r => r.kind !== 'separator');
       // Destination comes from the live tail, never the scroll position or last painted frame.
       if (conversation(rows).at(-1)?.kind !== 'activity') return;
@@ -255,14 +305,8 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       overrides.set(key, false);
       errors.push({ anchor, cut: anchor instanceof AssistantMessageComponent ? sourceText(anchor.lastMessage.content).length : 0,
         record: { id: key, kind: 'error', message, path: record.path, stack: record.stack } });
-      tui.requestRender();
-    },
-    dispose() {
-      if (!active) return;
-      active = false; errors.length = 0; copies.clear(); overrides.clear(); handles.clear(); view = undefined;
-      if (chat.render === render) chat.render = nativeRender;
-      if (chat.handleMouse === mouse) chat.handleMouse = nativeMouse;
-      tui.requestRender();
-    },
+      redraw();
+    }, failed),
+    dispose() { if (active) { dispose(); redraw(); } },
   };
 }

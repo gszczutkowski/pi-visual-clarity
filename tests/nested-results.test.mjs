@@ -103,6 +103,47 @@ test('nested fallback refuses mismatched ownership, wrong type, partial reports 
   }
 });
 
+for (const flag of ['outputPartial', 'structuredOutputFailed']) {
+  test(`${flag}: nested artifacts distinguish absent, false, true and malformed flags at both levels`, async t => {
+    const { root, asyncDir, payload, save } = await fixture(t);
+    const row = { id: worker, parentId: parent, role: 'worker', executionState: 'complete' };
+    for (const outer of [true, false]) for (const value of [undefined, false, true, null, 0, '', 'false', 'true', [], {}]) {
+      const valid = { ...payload(worker, 'worker', 'passed', 'Tests passed'), durationMs: 1200 };
+      const [result] = valid.results;
+      Object.assign(result, { usage: { input: 7, output: 7, turns: 2 }, durationMs: 'not a duration', timedOut: true });
+      (outer ? valid : result)[flag] = value;
+      await save(valid);
+      const warnings = [];
+      const fields = await nestedResult(row, asyncDir, session, root, () => warnings.push('invalid flag'));
+      if (outer && value === true) assert.equal(fields, undefined);
+      else {
+        assert.equal(fields.workOutcome, value === undefined || value === false ? 'passed' : undefined);
+        assert.equal(fields.acceptance, undefined);
+        assert.equal(fields.label, 'worker: Task');
+        assert.equal(fields.timedOut, true);
+        assert.deepEqual([fields.tokens, fields.turns, fields.durationMs], [14, 2, 1200]);
+      }
+      assert.equal(warnings.length, value === undefined || typeof value === 'boolean' ? 0 : 1);
+    }
+  });
+}
+
+test('partial nested artifacts leave already verified execution and metrics intact', async t => {
+  const { root, asyncDir, payload, save } = await fixture(t);
+  const reads = [];
+  const { adapter, store, own } = observe(t, asyncDir, (...args) => {
+    const pending = nestedResult(...args, root); reads.push(pending); return pending;
+  });
+  const done = child(worker, 'worker', 'complete');
+  done.children[0].activity = { durationMs: 800, tokens: 10, turnCount: 2 };
+  own.children.push(done);
+  await save({ ...payload(worker, 'worker', 'passed', 'Not the final report'), outputPartial: true });
+  await adapter.refresh(); await Promise.all(reads);
+  const row = store.runs.get(worker);
+  assert.deepEqual([row.executionState, row.durationMs, row.tokens, row.turns], ['complete', 800, 10, 2]);
+  assert.equal(row.workOutcome, undefined);
+});
+
 test('a late receipt admits a previously observed result only for the legacy observer', async t => {
   for (const enriched of [true, false]) {
     let reads = 0;
@@ -128,4 +169,18 @@ test('a stale disk read cannot follow a branch switch or overwrite a better repo
     resolve({ id: worker, parentId: parent, workOutcome: 'complete', outcomeRank: 2 }); await promise;
     assert.equal(store.runs.get(worker)?.workOutcome, reset ? undefined : 'blocked');
   }
+});
+
+test('a rejected detached nested read does not escape or erase terminal branch evidence', async t => {
+  const { promise, reject } = Promise.withResolvers();
+  const { adapter, store, own } = observe(t, 'receipt', () => promise);
+  const warnings = [];
+  adapter.warn = reason => warnings.push(reason);
+  own.children.push(child(worker, 'worker', 'complete'));
+  await adapter.refresh();
+  reject(Error('private nested read failure'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(warnings, ['nested result read failed; prior evidence retained.']);
+  assert.equal(store.runs.get(worker).executionState, 'complete');
+  assert.equal(store.runs.get(worker).workOutcome, undefined);
 });
