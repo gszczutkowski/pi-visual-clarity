@@ -7,7 +7,10 @@ import { renderFooter, footerVariant, variants } from '../src/footer/render-foot
 test('config: defaults → base → explicit nested project keys, including false', () => {
   const config = resolveConfig({ diagnostics: { enabled: false }, asyncActivity: { reducedMotion: true } }, { promptNavigation: false, asyncActivity: { enabled: false } });
   assert.equal(config.promptNavigation, false); assert.equal(config.diagnostics.enabled, false);
-  assert.deepEqual(config.asyncActivity, { enabled: false, reducedMotion: true });
+  assert.deepEqual(config.asyncActivity, { enabled: false, reducedMotion: true, nestedResults: false });
+  assert.equal(resolveConfig({}, { asyncActivity: { nestedResults: true } }, false).asyncActivity.nestedResults, false);
+  assert.equal(resolveConfig({}, {}, true).asyncActivity.nestedResults, true);
+  assert.equal(resolveConfig({ asyncActivity: { nestedResults: false } }, {}, true).asyncActivity.nestedResults, false);
 });
 test('untrusted logging escalation is rejected; trusted explicit logging is honored', () => {
   const warnings = [];

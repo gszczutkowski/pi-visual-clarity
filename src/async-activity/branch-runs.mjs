@@ -55,7 +55,7 @@ export class BranchRuns {
       if (observed.model && (!previous.model || observed.modelRank > previous.modelRank)) {
         next.model = observed.model; next.modelId = observed.modelId; next.modelRank = observed.modelRank;
       }
-      for (const key of ['featureId', 'mode', 'selfStep', 'startedAt', 'order', 'requestedModel', 'thinking'])
+      for (const key of ['featureId', 'mode', 'selfStep', 'startedAt', 'order', 'requestedModel', 'thinking', 'timedOut'])
         if (observed[key] !== undefined) next[key] ??= observed[key];
       for (const key of ['turns', 'tokens', 'durationMs'])
         if (observed[key] !== undefined) next[key] = Math.max(previous[key] ?? 0, observed[key]);

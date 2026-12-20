@@ -28,7 +28,9 @@ function display(value) {
   return stripVTControlCharacters(truncateToWidth(line, 160, '…'));
 }
 function feedback(value) {
-  const line = display(value)?.replace(/^(?:summary|reason|podsumowanie|powód)\s*:\s*/i, '');
+  // A report may append paths or hashes after a safe opening sentence. Never skip an unsafe opening.
+  const first = clean(value)?.match(/^.{1,320}?[.!?](?=\s)/u)?.[0];
+  const line = (display(value) ?? display(first))?.replace(/^(?:summary|reason|podsumowanie|powód)\s*:\s*/i, '');
   if (!line || outcomes.has(line.toLowerCase().replace(/[.!]$/, ''))) return;
   if (/^(?:(?:agent|subagent|process|proces|task|run)\s+)?(?:exit(?:ed)?(?:\s+with)?(?:\s*code)?\b|completed\b|finished\b|zakończon[yo]\b)/i.test(line)) return;
   return line;
@@ -61,6 +63,7 @@ export function runFields(raw, id, parentId, rank = 1, source = 'structuredOutpu
     featureId: text(r.planTask?.taskId), executionState, stateRank: states.has(r.execution?.status) ? rank + 1 : rank,
     workOutcome: outcome, outcomeRank: rank, outcomeSource: outcome ? source : undefined,
     explanation: outcome ? feedback(output.summary) ?? feedback(output.reason) : undefined,
+    timedOut: r.timedOut === true || r.execution?.timedOut === true ? true : undefined,
     acceptance: ledger.has(r.acceptance?.status) ? r.acceptance.status : undefined,
     parentDecision: ['accepted', 'rejected'].includes(r.acceptance?.parentDecision?.status) ? r.acceptance.parentDecision.status : undefined,
     model: actual, modelId, modelRank: resolvedId ? 2 : 1, requestedModel: modelName(r.requestedModel) ?? modelName(r.model), thinking: modelName(r.thinking),
@@ -85,14 +88,16 @@ export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = n
     const mode = modes.get(id) ?? knownRuns.get(id)?.mode ?? (enriched ? node.mode : undefined);
     const agent = node.agent ?? node.role ?? knownRuns.get(id)?.role;
     const multi = ['chain', 'parallel', 'workflow'].includes(mode);
-    if (node.kind === 'workflow' || multi || node.kind === 'subagent' && steps.length > 1 && (!agent || agent === 'other')) {
+    if (node.kind === 'workflow' || multi || node.kind === 'subagent' && !mode && steps.length > 1 && (!agent || agent === 'other')) {
       for (const c of children) walk(c, parentId, id);
       return;
     }
-    // v1 puts local steps before nested runs. A native child ID or workflow key is never a self step.
-    const candidate = steps[0];
-    const self = node.kind === 'subagent' && steps.length === 1 && candidate.id === 'step:0' &&
-      (mode === 'single' || !mode && (!limited || knownRuns.get(id)?.selfStep)) && (!agent || agent === 'other' || role(candidate.agent) === role(agent)) ? candidate : undefined;
+    // An explicit single launch owns step:0 even beside materialized child steps. Never match by title.
+    const single = mode === 'single';
+    const ownSteps = node.kind === 'subagent' && (single || steps.length === 1 && (!limited || knownRuns.get(id)?.selfStep))
+      ? steps.filter(s => (s.id === 'step:0' || single && s.id === id) &&
+          (!agent || agent === 'other' || !s.agent || role(s.agent) === role(agent))) : [];
+    const self = ownSteps[0];
     const data = self ?? node;
     const fields = runFields({ agent: data.agent ?? node.agent ?? node.role,
       label: enriched && node.label !== node.agent ? node.label : self?.label ?? (step ? node.label : undefined),
@@ -102,8 +107,8 @@ export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = n
     if (self) fields.selfStep = true;
     rows.push(fields);
     for (const child of children) {
-      if (child === self) {
-        for (const nested of list(self.children)) if (nested?.kind !== 'host-step') walk(nested, id, id);
+      if (ownSteps.includes(child)) {
+        for (const nested of list(child.children)) if (nested?.kind !== 'host-step') walk(nested, id, id);
       } else walk(child, id, id);
     }
   }
