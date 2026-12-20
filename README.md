@@ -59,7 +59,7 @@ Precedence is **built-in defaults → extension `config.json` → explicitly sup
   "transcript": true,
   "footer": true,
   "promptNavigation": true,
-  "asyncActivity": { "enabled": true, "reducedMotion": false },
+  "asyncActivity": { "enabled": true, "reducedMotion": false, "nestedResults": true },
   "diagnostics": { "enabled": false }
 }
 ```
@@ -109,13 +109,15 @@ Endpoint/schema behavior is component-tested with synthetic responses, **not acc
 
 ## Optional pi-subagents panel
 
-The adapter issues only `ping` and `status`, subscribes before sending/reading, coalesces advertised invalidations and cancels pending requests on scope changes. There is **no status polling/reconnect loop, no agent launch, directory scan, artifact scraping or age-based dead-process inference**.
+The adapter issues only `ping` and `status`, subscribes before sending/reading, coalesces advertised invalidations and cancels pending requests on scope changes. There is **no status polling/reconnect loop, agent launch, directory scan or age-based dead-process inference**.
 
 Only native launches on the current Pi branch and their confirmed descendants are admitted. A single run and its own `step:0` share one row, even alongside nested runs; real workflow stages and retries stay distinct. The whole tree contributes to counts, including rows outside the viewport. Missing evidence makes totals lower bounds (`+`). See [identity, icons and recovery](docs/subagent-activity.md).
 
 Execution, structured work outcome and acceptance are separate. A completed process without a known verdict shows `? wynik niedostępny`, not a green check. The panel uses existing typed foreground results, session-bound live completion events and saved wait results. pi-subagents 0.90.0 snapshots and notices alone do **not** recover all nested labels or verdicts, particularly after reload. [Proposed observer extension](docs/pi-subagents-observer.md) · [implementation prompt](docs/pi-subagents-implementation-prompt.md).
 
-Feedback is a bounded, filtered fragment of an existing report, not a generated summary. The panel adds **no model calls or model tokens**: no launches, prompt changes, model-facing status calls, history writes or transcript/artifact reads. Event processing, layout and animation cost local CPU and memory only.
+In **trusted projects only**, `asyncActivity.nestedResults` also lets the panel read the [local lifecycle result](docs/subagent-activity.md#nested-results) for an observed, finished child of a single background run when the observer lacks outcome support. Set it to `false` to use only observer and current-branch evidence. Missing, expired or unverified records do not establish success.
+
+Feedback is a bounded, filtered fragment of an existing report, not a generated summary or a new chat message. The panel adds **no model calls or model tokens**: no launches, prompt changes, model-facing status calls, history writes, transcript or log reads.
 
 To make this the only automatic panel, the operator may manually merge these **top-level** keys into `<active Pi agent directory>/extensions/subagent/config.json`, preserving other keys, then reload:
 

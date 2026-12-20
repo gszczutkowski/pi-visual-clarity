@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.6.0]
+
+- Fix duplicate Async activity headings and inflated feature counts when a single run's own step appears beside other lanes or uses its owner's ID. Keep real nested coordinators and retries separate.
+- Recover nested verdicts, labels and short report excerpts from matching local pi-subagents lifecycle results in trusted projects (`asyncActivity.nestedResults`, enabled by default). Show confirmed timeouts separately from missing verdicts.
+
 ## [0.5.1]
 
 - Restore prompt navigation after `/reload` by waiting for Pi's temporary reload screen to give way to the native editor; avoid the false hooks-unavailable warning without replacing the editor or losing draft, undo, history, paste or autocomplete state.

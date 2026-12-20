@@ -11,6 +11,7 @@ export function stateLabel(row) {
     return { symbol, explanation: prefix + (row.explanation ?? fallback) };
   }
   if (['complete', 'completed', 'partial'].includes(state)) return { symbol: state === 'partial' ? '' : '?', explanation: 'wynik niedostępny' };
+  if (state === 'failed' && row.timedOut) return { symbol: symbols.failed, explanation: 'przekroczono limit czasu' };
   return { symbol: Object.hasOwn(symbols, state) ? symbols[state] : '?' };
 }
 function requestedName(model, isQualifiedModel) {

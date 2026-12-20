@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const defaults = Object.freeze({ enabled: true, transcript: true, footer: true, promptNavigation: true,
-  asyncActivity: Object.freeze({ enabled: true, reducedMotion: false }), diagnostics: Object.freeze({ enabled: false }) });
+  asyncActivity: Object.freeze({ enabled: true, reducedMotion: false, nestedResults: true }), diagnostics: Object.freeze({ enabled: false }) });
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 function validate(value, schema = defaults, prefix = '') {
   if (!object(value)) throw Error(`${prefix || 'config'} must be an object`);
@@ -26,6 +26,7 @@ export function resolveConfig(base = {}, project = {}, trusted = false, warn = (
       } else value = merge(value, patch);
     } catch (error) { warn(`${label} config ignored: ${error.message}`); }
   }
+  if (!trusted) value.asyncActivity.nestedResults = false;
   return value;
 }
 export function loadConfig(directory, cwd, trusted, warn, configDir = '.pi') {

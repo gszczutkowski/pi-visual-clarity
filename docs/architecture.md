@@ -1,6 +1,6 @@
 # Architecture
 
-This extension changes presentation in Pi 1.8.0 and 1.10.0. It does not write session history, change model input, launch subagents, or rewrite configuration. The optional subagent panel reads only observer and current-branch evidence. The footer's [account-limit monitor](../README.md#account-limits-codex-claude-and-kiro) is the external network boundary.
+This extension changes presentation in Pi 1.8.0 and 1.10.0. It does not write session history, change model input, launch subagents, or rewrite configuration. The optional subagent panel uses observer and current-branch evidence, plus [scoped local nested results](subagent-activity.md#nested-results) in trusted projects when enabled. The footer's [account-limit monitor](../README.md#account-limits-codex-claude-and-kiro) is the external network boundary.
 
 ## Data flow and ownership
 

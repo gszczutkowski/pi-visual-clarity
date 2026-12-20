@@ -8,11 +8,12 @@ const isLaunch = args => !args?.action || args.action === 'resume';
 const orphan = 'orphan notification omitted; no branch launch anchor';
 
 export class SubagentsAdapter {
-  constructor(bus, store, changed, { timeoutMs = 1500, debounceMs = 250, launches } = {}) {
+  constructor(bus, store, changed, { timeoutMs = 1500, debounceMs = 250, launches, readNested } = {}) {
     this.bus = bus; this.store = store; this.changed = changed; this.timeoutMs = timeoutMs; this.debounceMs = debounceMs;
     this.disposers = []; this.pending = new Set(); this.disposed = false; this.historyReasons = new Set();
     this.launches = launches; this.modes = new Map(); this.asyncRoots = new Set(); this.early = new Map();
     this.snapshotIds = new Set();
+    this.readNested = readNested; this.receipts = new Map(); this.resultReads = new Map();
   }
   async request(method) {
     if (this.disposed) return;
@@ -86,8 +87,12 @@ export class SubagentsAdapter {
       const seen = new Set();
       for (const row of result.rows) {
         if (nativeId(row.id)) this.store.anchors.add(row.id);
-        const local = stageId(row.id, 'step:0');
-        if (row.selfStep && this.store.runs.has(local)) this.store.alias(local, row.id);
+        if (row.selfStep) {
+          for (const key of ['step:0', row.id]) {
+            const local = stageId(row.id, key), prior = this.store.runs.get(local);
+            if (prior && (prior.role === row.role || prior.role === 'other')) this.store.alias(local, row.id);
+          }
+        }
         seen.add(this.store.aliases.get(row.id) ?? row.id);
       }
       if ([...this.snapshotIds].some(id => !seen.has(this.store.aliases.get(id) ?? id))) result.reasons.push('previous rows missing from snapshot');
@@ -105,6 +110,23 @@ export class SubagentsAdapter {
     for (const [id, run] of this.early) if (this.store.anchors.has(id)) { this.early.delete(id); this.notice(run); }
     if (this.early.size) this.store.reasons.add(orphan); else this.store.reasons.delete(orphan);
     this.changed();
+    if (this.readNested && !this.enriched) for (const { id } of rows) void this.readVerdict(id);
+  }
+  async readVerdict(id) {
+    const row = this.store.runs.get(id), dir = this.receipts.get(row?.parentId);
+    if (!dir || row.workOutcome || row.role === 'other' || !nativeId(id) ||
+        !['complete', 'completed', 'failed', 'partial', 'stopped', 'rejected'].includes(row.executionState)) return;
+    // A terminal snapshot can race publication. Allow one further attempt on a later update.
+    const first = !this.resultReads.has(id);
+    if (!first && this.resultReads.get(id) !== 'retry') return;
+    this.resultReads.set(id, 'claimed');
+    const generation = this.store.generation;
+    const fields = await this.readNested(row, dir, this.store.scope?.sessionFile);
+    if (this.disposed || generation !== this.store.generation) return;
+    if (!fields) { if (first) this.resultReads.set(id, 'retry'); return; }
+    const current = this.store.runs.get(id);
+    if (current?.parentId !== row.parentId || current.executionState !== row.executionState || current.workOutcome) return;
+    this.store.merge([fields]); this.changed();
   }
   stage(owner, key, runId) {
     const local = stageId(owner, key);
@@ -180,6 +202,7 @@ export class SubagentsAdapter {
     const mode = this.modes.get(id);
     if ((!mode || mode === 'single') && run.agent !== 'workflow') rows.push(runFields({ agent: run.agent, status: run.status, durationMs: run.durationMs }, id, undefined, 2));
     for (const child of list(run.childRuns)) {
+      if (mode === 'single' && child?.runId === id) continue;
       const childId = this.stage(id, child?.workflowKey, nativeId(child?.runId));
       if (childId && childId !== id) rows.push(runFields({ agent: child.agent, status: child.status }, childId, mode === 'single' ? id : undefined, 2));
       else this.historyReasons.add('notification child identity unavailable');
@@ -197,7 +220,7 @@ export class SubagentsAdapter {
         if (key) rows.push(runFields(child, key, undefined, 2, 'metadata'));
       }
     }
-    if (single && source !== 'tool') rows.push(runFields({ agent: d.agent, state: d.state, durationMs: d.durationMs, totalTokens: d.totalTokens }, id, undefined, rank));
+    if (single && source !== 'tool') rows.push(runFields({ agent: d.agent, state: d.state, timedOut: d.timedOut, durationMs: d.durationMs, totalTokens: d.totalTokens }, id, undefined, rank));
     const results = list(d.results).slice();
     if (results.every(r => stepKey(r?.index))) results.sort((a, b) => a.index - b.index);
     const requests = launch.tasks ?? list(launch.chain).flatMap(step => Array.isArray(step?.parallel) ? step.parallel : [step]);
@@ -255,6 +278,12 @@ export class SubagentsAdapter {
     const mode = modes.has(d.mode) ? d.mode : launch.tasks ? 'parallel' : launch.chain ? 'chain' : launch.workflow ? 'workflow' : 'single';
     this.modes.set(id, mode);
     if (mode === 'single') {
+      if (this.readNested && !this.enriched && !partial && d.asyncId === id && d.runId === id &&
+          typeof d.asyncDir === 'string' && !this.receipts.has(id)) {
+        this.receipts.set(id, d.asyncDir);
+        // asyncStarted can admit the tree before the tool receipt identifies its directory.
+        if (!fresh) for (const child of this.store.runs.values()) if (child.parentId === id) void this.readVerdict(child.id);
+      }
       const { agent, label, sessionName, model, thinking, planTask } = launch;
       this.store.merge([{ ...runFields({ agent, label, sessionName, model, thinking, planTask }, id), order, mode }]);
     }

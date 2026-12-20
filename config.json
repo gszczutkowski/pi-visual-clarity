@@ -5,7 +5,8 @@
   "promptNavigation": true,
   "asyncActivity": {
     "enabled": true,
-    "reducedMotion": false
+    "reducedMotion": false,
+    "nestedResults": true
   },
   "diagnostics": {
     "enabled": false

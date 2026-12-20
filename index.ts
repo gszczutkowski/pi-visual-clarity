@@ -5,6 +5,7 @@ import { loadConfig } from './src/config.mjs';
 import { PiAdapter, customActivity } from './src/pi-adapter.mjs';
 import { BranchRuns } from './src/async-activity/branch-runs.mjs';
 import { SubagentsAdapter } from './src/async-activity/subagents-adapter.mjs';
+import { nestedResult } from './src/async-activity/nested-results.mjs';
 import { mountTranscript } from './src/transcript/ui-bridge.mjs';
 import { renderFooter } from './src/footer/render-footer.mjs';
 import { QuotaMonitor } from './src/footer/quota.mjs';
@@ -36,7 +37,8 @@ export default function visualClarity(pi) {
     data = new PiAdapter(context);
     if (!compact || store.scope?.sessionId !== data.scope.sessionId || !data.entries.some(e => e.id === store.scope.leaf)) store.reset(data.scope);
     if (!config.asyncActivity.enabled) return;
-    observer = new SubagentsAdapter(pi.events, store, changed, { launches: data.toolCalls });
+    observer = new SubagentsAdapter(pi.events, store, changed, { launches: data.toolCalls,
+      readNested: config.asyncActivity.nestedResults ? nestedResult : undefined });
     replay(data.envelopes);
     void observer.start();
   }
