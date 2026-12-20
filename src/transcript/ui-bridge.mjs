@@ -7,9 +7,19 @@ import { colors, frame, heading, plain, vertical } from '../frames.mjs';
 import { copySource } from './clipboard.mjs';
 
 // The ONLY private transcript dependency; verified against Pi 1.8.0 and 1.10.0 components.
-export function locateTranscript(tui, version = VERSION) {
+export function locateTranscript(tui, version = VERSION, onUnsupported) {
   const doc = tui.children?.[0];
-  if (!['1.8.0', '1.10.0'].includes(version) || doc?.constructor !== Container || doc.children.length !== 3 || !doc.children.every(c => c.constructor === Container)) return;
+  let reason;
+  if (!['1.8.0', '1.10.0'].includes(version)) reason = 'unsupported version; supported: 1.8.0, 1.10.0';
+  else if (!doc) reason = 'document missing at root child 0';
+  else if (doc.constructor !== Container) reason = `expected native Container at root child 0; found ${doc.constructor?.name ?? typeof doc} (constructor mismatch)`;
+  else if (!Array.isArray(doc.children)) reason = 'expected document children array';
+  else if (doc.children.length !== 3) reason = `expected 3 document containers; found ${doc.children.length}`;
+  else {
+    const index = doc.children.findIndex(child => child?.constructor !== Container);
+    if (index !== -1) reason = `expected native Container at document child ${index}; found ${doc.children[index]?.constructor?.name ?? typeof doc.children[index]} (constructor mismatch)`;
+  }
+  if (reason) { onUnsupported?.(reason); return; }
   return doc.children[2];
 }
 function promptBody(row) {
@@ -77,26 +87,25 @@ function liveErrorAnchor(children) {
   return tail;
 }
 
-function framedNotice(row) {
+function framedNotice(row, makeFrame) {
   if (!(row instanceof Text)) return row;
+  let card;
   return {
     invalidate() { row.invalidate(); },
     render(width) {
       const native = row.render(width); // ThemedText refreshes its source on render.
       const text = stripTerminalSequences(row.text);
       const match = /^(Error|Warning):\s*/.exec(text);
-      if (!match) return native;
-      return frame(plain(text.slice(match[0].length)), {
-        title: match[1], color: colors[match[1].toLowerCase()],
-      }).render(width);
+      card = match ? makeFrame(text.slice(match[0].length), match[1]) : undefined;
+      return card ? card.render(width) : native;
     },
-    handleMouse(event) { return row.handleMouse?.(event); },
+    handleMouse(event) { return card ? card.handleMouse(event) : row.handleMouse?.(event); },
   };
 }
 
 export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource } = {}) {
-  const chat = locateTranscript(tui, version);
-  if (!chat) { ctx.ui.notify('pi-visual-clarity: unsupported transcript layout; native view retained (prototype gate NOT passed)', 'warning'); return; }
+  const chat = locateTranscript(tui, version, reason => ctx.ui.notify(`pi-visual-clarity: transcript disabled: Pi ${version}; ${reason}. Native view retained.`, 'warning'));
+  if (!chat) return;
   const nativeRender = chat.render, nativeMouse = chat.handleMouse;
   if (nativeRender !== Container.prototype.render || nativeMouse !== Container.prototype.handleMouse) {
     ctx.ui.notify('pi-visual-clarity: another extension owns transcript rendering; native/foreign view retained', 'warning');
@@ -152,7 +161,8 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
         if (failed) {
           // Place one full provider error after all partial text and chronological process logs.
           const errorKey = `${key}:provider-error`;
-          handles.set(errorKey, frame(plain(stripTerminalSequences(m.errorMessage || 'Unknown error')), { title: 'Error', color: colors.error }));
+          const text = stripTerminalSequences(m.errorMessage || 'Unknown error');
+          handles.set(errorKey, copyFrame(errorKey, text, plain(text), { title: 'Error', color: colors.error }));
           records.push({ id: errorKey, kind: 'notice' });
         }
       } else if (row instanceof ToolExecutionComponent) {
@@ -171,9 +181,9 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
   }
   function expanded(key) { return overrides.get(key) ?? globalExpanded; }
   const toggle = key => { overrides.set(key, !expanded(key)); tui.requestRender(); };
-  function framedSource(kind, key, text, child) {
+  function copyFrame(key, text, child, options) {
     if (copies.get(key)?.text !== text) copies.delete(key);
-    return frame(child, { title: kind === 'prompt' ? 'User prompt' : 'Agent answer', color: colors[kind], source: () => text,
+    return frame(child, { ...options, source: () => text,
       copy: value => doCopy(key, value), feedback: () => feedback(key) });
   }
   function item(r) {
@@ -185,7 +195,8 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     }
     if (r.kind === 'error') {
       const body = vertical([plain(`${r.stack ? expanded(r.id) ? '▾' : '▸' : ''} ${r.message}`), plain(`Logged to ${r.path}`), ...(r.stack && expanded(r.id) ? [plain(r.stack)] : [])]);
-      const card = frame(body, { title: ' Pi error', color: colors.error, inset: true });
+      const text = [r.message, `Logged to ${r.path}`, ...(r.stack ? [r.stack] : [])].join('\n');
+      const card = copyFrame(r.id, text, body, { title: ' Pi error', color: colors.error, inset: true });
       return { ...card, handleMouse(event) {
         if (r.stack && event.type === 'click' && event.button === 'left' && event.y === 1) { toggle(r.id); return { handled: true }; }
         return card.handleMouse(event);
@@ -207,11 +218,13 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     const records = readRows();
     const projected = conversation(records);
     const components = projected.map(s => {
-      if (s.kind === 'prompt') return framedSource('prompt', s.id, s.text, promptBody(handles.get(s.id)));
-      if (s.kind === 'answer') return framedSource('answer', s.id, s.text, part(handles.get(s.id), 'text'));
+      if (s.kind === 'prompt') return copyFrame(s.id, s.text, promptBody(handles.get(s.id)), { title: 'User prompt', color: colors.prompt });
+      if (s.kind === 'answer') return copyFrame(s.id, s.text, part(handles.get(s.id), 'text'), { title: 'Agent answer', color: colors.answer });
       if (s.kind === 'activity') return frame(vertical(s.items.map(item)), { title: 'Agent activity', color: colors.activity });
       if (s.kind === 'exchange') return item(s);
-      return framedNotice(handles.get(s.id)); // Keep native content; frame only explicit Error/Warning text.
+      return framedNotice(handles.get(s.id), (text, title) => copyFrame(s.id, text, plain(text), {
+        title, color: colors[title.toLowerCase()],
+      })); // Keep native content; frame only explicit Error/Warning text.
     }).filter(Boolean);
     view = vertical(components);
     return view.render(width);

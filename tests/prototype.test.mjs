@@ -72,8 +72,36 @@ test('supported versions require the verified transcript shape in both input mod
   }
 });
 
-test('unknown version leaves native rows untouched', () => {
-  const h = harness(); const render = h.chat.render;
-  assert.equal(mountTranscript(h.tui, h.ctx, { version: '2.0.0' }), undefined);
-  assert.equal(h.chat.render, render);
+for (const { name, version = VERSION, change = () => {}, reason } of [
+  { name: 'unsupported version', version: '2.0.0', reason: 'unsupported version; supported: 1.8.0, 1.10.0' },
+  { name: 'missing root children', change: h => { delete h.tui.children; }, reason: 'document missing at root child 0' },
+  { name: 'missing document', change: h => { h.tui.children = []; }, reason: 'document missing at root child 0' },
+  { name: 'wrong document type', change: h => { h.tui.children[0] = new Text('private content', 0, 0); }, reason: 'expected native Container at root child 0; found Text (constructor mismatch)' },
+  { name: 'same-named foreign constructor', change: h => { h.tui.children[0] = new (class Container {})(); }, reason: 'expected native Container at root child 0; found Container (constructor mismatch)' },
+  { name: 'missing document children array', change: h => { delete h.tui.children[0].children; }, reason: 'expected document children array' },
+  { name: 'too few document children', change: h => { h.tui.children[0].children.pop(); }, reason: 'expected 3 document containers; found 2' },
+  { name: 'too many document children', change: h => { h.tui.children[0].addChild(new Container()); }, reason: 'expected 3 document containers; found 4' },
+  { name: 'wrong document child type', change: h => { h.tui.children[0].children[1] = new Text('private content', 0, 0); }, reason: 'expected native Container at document child 1; found Text (constructor mismatch)' },
+  { name: 'missing document child', change: h => { delete h.tui.children[0].children[2]; }, reason: 'expected native Container at document child 2; found undefined (constructor mismatch)' },
+]) {
+  test(`transcript guard reports ${name} without changing native rendering`, () => {
+    const h = harness(), warnings = [];
+    const render = h.chat.render, mouse = h.chat.handleMouse;
+    h.ctx.ui.notify = (...args) => warnings.push(args);
+    change(h);
+    assert.equal(locateTranscript(h.tui, version), undefined);
+    assert.equal(mountTranscript(h.tui, h.ctx, { version }), undefined);
+    assert.deepEqual(warnings, [[`pi-visual-clarity: transcript disabled: Pi ${version}; ${reason}. Native view retained.`, 'warning']]);
+    assert.equal(h.chat.render, render);
+    assert.equal(h.chat.handleMouse, mouse);
+  });
+}
+
+test('valid transcript produces no compatibility warning', () => {
+  const h = harness(), warnings = [];
+  h.ctx.ui.notify = (...args) => warnings.push(args);
+  const bridge = h.mount();
+  assert.ok(bridge);
+  assert.deepEqual(warnings, []);
+  bridge.dispose();
 });
