@@ -21,7 +21,7 @@ Before any launch, obtain a separate affirmative approval for the local non-npm 
 11. Press Ctrl+O (or the operator's `app.tools.expand` binding). Expected: every tool/message group follows native global expansion, resetting local overrides; an individual fullscreen click toggles just its own group.
 12. Run `/clarity off`. Expected: original native transcript/footer restored without duplicated rows, editor focus and draft retained.
 13. Run `/clarity on`. Expected: one set of frames/controls, no duplicate capture or animation.
-14. Run `/reload` ten times, waiting for each to finish. Expected: native reload/resume notices remain separate; no disappearing text, duplicate frames, editor-state loss or increasing background activity.
+14. Run `/reload` ten times, waiting for each to finish. Expected: native reload/resume notices remain separate; prompt navigation returns when the native editor reappears, without a hooks-unavailable warning; no disappearing text, duplicate frames, editor-state loss or increasing background activity.
 15. Quit normally with `/quit`. Expected: terminal input is restored and Pi exits without an orphan timer.
 
 A fallback/unsupported-layout warning, wrong copy or lost content **fails this gate**. Do not label it passed because native rendering still works.
