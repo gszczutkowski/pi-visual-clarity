@@ -3,9 +3,18 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AssistantMessageComponent, ToolExecutionComponent, UserMessageComponent } from '@earendil-works/pi-coding-agent';
-import { Text, visibleWidth } from '@earendil-works/pi-tui';
+import { Text, visibleWidth, stripTerminalSequences } from '@earendil-works/pi-tui';
 import { harness, message } from './helpers.mjs';
 const { ThemedText } = await import(pathToFileURL(join(process.env.PI_TEST_HOST, 'dist/modes/interactive/components/themed-text.js')).href);
+
+async function clickCopy(h, title, width = 45) {
+  const lines = h.chat.render(width).map(stripTerminalSequences);
+  const y = lines.findIndex(line => line.includes(`─ ${title} `));
+  const x = visibleWidth(lines[y].split('󰆏')[0]);
+  const result = h.chat.handleMouse({ type: 'click', button: 'left', x, y, width, height: lines.length });
+  assert.equal(result?.handled, true);
+  await new Promise(resolve => setImmediate(resolve));
+}
 
 for (const [title, color] of [['Error', '220;72;72'], ['Warning', '184;134;11']]) {
   test(`${title} notice has a colored frame, full text and native teardown`, () => {
@@ -30,6 +39,58 @@ for (const [title, color] of [['Error', '220;72;72'], ['Warning', '184;134;11']]
     assert.equal(h.paint(), native);
   });
 }
+
+for (const title of ['Error', 'Warning']) {
+  for (const status of ['confirmed', 'unconfirmed', 'failed']) {
+    test(`${title} copies the full refreshed message after reflow (${status})`, async () => {
+      let copied;
+      const h = harness(async text => { copied = text; return status; });
+      let body = 'Long detail '.repeat(30) + '\n\nRequest ID: example-id';
+      const row = new ThemedText(() => `\x1b[31m${title}: ${body}\x1b[0m`, 1, 0);
+      h.chat.addChild(row);
+      const bridge = h.mount();
+      h.paint(120);
+      await clickCopy(h, title);
+      assert.equal(copied, body);
+      assert.equal(h.paint(45).includes(''), status === 'confirmed');
+      body = 'Updated message\n\nUpdated detail';
+      row.invalidate();
+      assert.doesNotMatch(h.paint(45), //);
+      await clickCopy(h, title);
+      assert.equal(copied, body);
+      bridge.dispose();
+      assert.doesNotMatch(h.paint(), /󰆏|/);
+    });
+  }
+}
+
+test('provider error copies the whole diagnostic, not the partial response', async () => {
+  let copied;
+  const h = harness(async text => { copied = text; return 'confirmed'; });
+  const body = 'Provider failed\n\n' + 'Long detail '.repeat(30);
+  h.chat.addChild(new AssistantMessageComponent({ ...message('Partial answer'), stopReason: 'error', errorMessage: body }));
+  const bridge = h.mount();
+  h.paint(120);
+  await clickCopy(h, 'Error');
+  assert.equal(copied, body);
+  assert.match(h.paint(45), /─ Error /);
+  bridge.dispose();
+});
+
+test('collapsed process error copies message, log path and hidden stack', async () => {
+  let copied;
+  const h = harness(async text => { copied = text; return 'confirmed'; });
+  h.chat.addChild(new AssistantMessageComponent(message('Working', [{ type: 'toolCall', id: 'tool-id', name: 'read', arguments: {} }])));
+  const bridge = h.mount();
+  bridge.setBusy(true);
+  bridge.savedError({ text: 'Process failed', path: 'example.log', stack: 'Error: Process failed\n\n    at example' });
+  assert.doesNotMatch(h.paint(), /at example/);
+  await clickCopy(h, ' Pi error');
+  assert.equal(copied, 'Process failed\nLogged to example.log\nError: Process failed\n\n    at example');
+  assert.match(h.paint(45), /Pi error /);
+  assert.doesNotMatch(h.paint(45), /at example/);
+  bridge.dispose();
+});
 
 test('a live notice uses the refreshed native text and severity', () => {
   const h = harness();

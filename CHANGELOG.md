@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.5.0]
+
+- Explain transcript compatibility fallbacks with the running Pi version and the specific missing or mismatched layout element, without changing native-view safety guards.
+
+- Add header copy controls to Error, Warning and Pi error cards, copying the full message (including hidden process-error stacks) with confirmed clipboard feedback.
+
 ## [0.4.0]
 
 - Fix Async activity tree and counts for single runs with nested agents. Retain branch launch labels, workflow identities and prior rows across sparse updates. Mark incomplete counts as lower bounds.

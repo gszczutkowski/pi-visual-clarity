@@ -47,7 +47,7 @@ This temporary launch does not install the package or edit settings. For [termin
 | Async visibility | `/clarity activity hide`, `/clarity activity show` |
 | Separate recorded facts | `/clarity activity details` |
 
-Regular mode leaves the mouse to the terminal; use commands/native keys there. Copy reads the full source, not rendered or scrolled lines. `` requires a confirmed native clipboard write **and matching read-back**. Prompt and answer feedback resets on the next copy, source change or unmount. A host clipboard fallback (including OSC 52) is reported as unconfirmed, without a success glyph. Clipboard transports are not tested by the unit suite.
+Regular mode leaves the mouse to the terminal; use commands/native keys there. Copy reads the full source, not rendered or scrolled lines. `` requires a confirmed native clipboard write **and matching read-back**. Prompt, answer and error/warning card feedback resets on the next copy, source change or unmount. Error and Warning header controls copy the full message without the frame title; Pi error controls also include the log path and stack, even when collapsed. A host clipboard fallback (including OSC 52) is reported as unconfirmed, without a success glyph. Clipboard transports are not tested by the unit suite.
 
 ## Configuration
 
@@ -146,7 +146,7 @@ npm run check
 
 Node 24+. Tests resolve installed host packages using `npm root -g`; set `PI_TEST_HOST` to the installed `pi-coding-agent` directory if necessary. No dependency installation, Pi session launch, credentials, agents or real clipboard access are required. Temporary test data stays in unique `tests/.tmp/` directories and is removed by its owning fixture.
 
-`npm run check` is a syntax check, **not** a TypeScript typecheck. The test suite covers native transcript and editor components, a real in-memory SessionManager sibling tree, replay and sparse/stale observer replies, simulated runtime replacement, bounded diagnostics and concurrent Node writers. For mouse, clipboard and actual reload behavior, see [physical terminal acceptance](docs/terminal-acceptance.md).
+`npm run check` is a syntax check, **not** a TypeScript typecheck. The test suite covers native transcript and editor components, transcript compatibility reasons, Pi 1.10.0 bundled virtual-module imports, a real in-memory SessionManager sibling tree, replay and sparse/stale observer replies, simulated runtime replacement, bounded diagnostics and concurrent Node writers. For mouse, clipboard and actual reload behavior, see [physical terminal acceptance](docs/terminal-acceptance.md).
 
 ## Versioning and releases
 
@@ -170,7 +170,7 @@ Do not move published tags. No build artifacts or npm publication are needed for
 
 ## Compatibility limits / outstanding decision
 
-- Full transcript and editor geometry use guarded private **Pi 1.8.0 and 1.10.0** seams. Only these exact versions are supported; other versions are not assumed compatible. Unsupported layouts and foreign owners retain their existing view; that fallback does not pass target-terminal acceptance.
+- Full transcript and editor geometry use guarded private **Pi 1.8.0 and 1.10.0** seams. Only these exact versions are supported; other versions are not assumed compatible. Unsupported layouts and foreign owners retain their existing view; that fallback does not pass target-terminal acceptance. Transcript compatibility warnings report the running Pi version and the first rejected layout check (missing document, container constructor mismatch, or unexpected document children), without including conversation content.
 - A physical Pi session, Windows Terminal mouse/focus, clipboard paste, font/image/link placement, resize and actual `/reload` have **not** been accepted. Component and mocked lifecycle tests are not substitutes.
 - Interrupted/failed/truncated partial answers keep their **native rendering**, preserving content/error notices. Whether to put them in a labeled green interrupted-answer frame is an operator decision still open.
 - Counters describe observed execution only, not project acceptance or a complete archive. No optional metric is manufactured. The implementation retains one branch in RAM and renders its components; unlimited-history memory/latency has no constant-memory guarantee or measured benchmark.
