@@ -71,6 +71,25 @@ test('live tool updates carry launch labels and model requests into Async activi
   assert.doesNotMatch(panel, /󰢻 live-run/);
   h.handlers.get('session_shutdown')({}, h.ctx); h.server();
 });
+test('final event has no args: keep branch call labels, replay missed receipts at settle, and preserve evidence on compaction', async () => {
+  const h = setup(), entries = h.ctx.sessionManager.getBranch();
+  h.ctx.sessionManager.getBranch = () => entries;
+  h.ctx.sessionManager.getLeafId = () => entries.at(-1).id;
+  h.handlers.get('session_start')({}, h.ctx); await flush();
+  const addCall = id => entries.push({ id, parentId: entries.at(-1).id, type: 'message', message: message('', [{ type: 'toolCall', id, name: 'subagent', arguments: { agent: 'feature-coordinator', label: `Plan ${id}`, task: 'Private prompt' } }]) });
+  addCall('first');
+  h.handlers.get('tool_call')({ toolName: 'subagent', toolCallId: 'first' }, h.ctx);
+  h.handlers.get('tool_execution_end')({ toolName: 'subagent', toolCallId: 'first', result: { details: { mode: 'single', asyncId: 'one', runId: 'one', results: [] } } });
+  h.handlers.get('message_end')({ message: { role: 'custom', customType: 'subagent-notify', details: { runs: [{ runId: 'one', status: 'completed' }] } } });
+  assert.match(h.widget.render(140).join('\n'), /󰒍 Plan first · wynik niedostępny/);
+  addCall('second');
+  entries.push({ id: 'result', parentId: 'second', type: 'message', message: { role: 'toolResult', toolName: 'subagent', toolCallId: 'second', details: { mode: 'single', asyncId: 'two', results: [] } } });
+  h.handlers.get('agent_settled')({}, h.ctx);
+  h.handlers.get('session_compact')({}, h.ctx); await flush();
+  const panel = h.widget.render(140).join('\n');
+  assert.match(panel, /Plan first/); assert.match(panel, /Plan second/); assert.doesNotMatch(panel, /Private prompt/);
+  h.handlers.get('session_shutdown')({}, h.ctx); h.server();
+});
 test('footer account limits follow model selection and clarity off aborts outstanding fetches', async t => {
   const h = setup(); let calls = 0, pendingSignal;
   h.ctx.model = { provider: 'openai-codex', id: 'gpt-fixture' };

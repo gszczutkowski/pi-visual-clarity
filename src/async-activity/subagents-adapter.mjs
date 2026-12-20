@@ -1,70 +1,18 @@
 import { randomUUID } from 'node:crypto';
+import { list, record, nativeId, stageId, runFields, snapshotRows } from './run-fields.mjs';
+export { runFields, snapshotRows };
 
-const record = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
-const number = x => typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : undefined;
-const string = x => typeof x === 'string' && x.length ? x : undefined;
-const outcomes = new Set(['complete', 'failed', 'partial', 'changes_required', 'rejected', 'blocked', 'not_verified', 'stopped']);
-function role(value) {
-  const key = typeof value === 'string' ? value.toLowerCase().replace(/[ _]+/g, '-') : 'other';
-  return ({ 'feature-coordinator': 'coordinator', implementer: 'worker', implementation: 'worker', review: 'reviewer', test: 'tester', 'ui-tester': 'tester', 'visual-tester': 'tester', 'tester/ui-tester': 'tester' })[key] ?? key;
-}
-export function runFields(raw, id, parentId, evidenceRank = 1) {
-  const r = record(raw), output = record(r.structuredOutput);
-  // Only an enumerated structured status, not exit code, prose or acceptance report.
-  const outcome = !r.structuredOutputFailed && outcomes.has(output.status) && (string(output.summary) || string(output.reason)) ? output.status : undefined;
-  const resolved = record(r.resolvedModel);
-  const reply = Array.isArray(r.messages) ? r.messages.findLast(m => m?.role === 'assistant' && string(m.provider) && string(m.model)) : undefined;
-  const resolvedId = string(resolved.provider) && string(resolved.model);
-  const modelId = resolvedId ?? (reply && (string(reply.responseModel) ?? reply.model));
-  const actual = modelId && `${resolvedId ? resolved.provider : reply.provider}/${modelId}`;
-  const label = string(r.label) ?? string(r.sessionName) ?? string(r.name) ?? string(r.task) ?? string(r.description);
-  // Sparse terminal evidence must not outrank a real name just because it arrived later.
-  const labelRank = !label ? 0 : label === (r.agent ?? r.role) ? 1 : string(r.label) || string(r.sessionName) || string(r.name) ? 3 : 2;
-  return { id, parentId, evidenceRank, role: role(r.agent ?? r.role), label: label ?? id, labelRank,
-    featureId: string(r.planTask?.taskId), executionState: string(r.execution?.status) ?? string(r.status) ?? string(r.state),
-    workOutcome: outcome, explanation: outcome ? string(output.summary) ?? string(output.reason) : undefined,
-    acceptance: string(r.acceptance?.status), parentDecision: r.acceptance?.parentDecision,
-    model: actual, modelId, requestedModel: string(r.requestedModel) ?? string(r.model), thinking: string(r.thinking),
-    turns: number(r.turnCount) ?? number(r.activity?.turnCount) ?? number(r.progress?.turnCount) ?? number(r.usage?.turns),
-    tokens: number(r.tokens?.total) ?? number(r.activity?.tokens) ?? number(r.progress?.tokens) ?? (number(r.usage?.input) !== undefined && number(r.usage?.output) !== undefined ? r.usage.input + r.usage.output : undefined),
-    durationMs: number(r.durationMs) ?? number(r.activity?.durationMs) ?? number(r.progress?.durationMs) ?? number(r.progressSummary?.durationMs) ?? (number(r.endedAt) !== undefined && number(r.startedAt) !== undefined ? number(r.endedAt - r.startedAt) : undefined),
-    message: string(r.error) };
-}
-
-export function snapshotRows(snapshot, anchors, knownRuns = new Map()) {
-  const rows = [], reasons = [];
-  if (snapshot?.kind !== 'pi-subagents.async-status-snapshot' || snapshot.version !== 1 || !Array.isArray(snapshot.runs)) return { rows, reasons: ['snapshot unavailable'] };
-  if (snapshot.omitted?.runs || snapshot.omitted?.children || snapshot.omitted?.byteLimitExceeded) reasons.push('bounded snapshot; counters are lower bounds');
-  const visited = new WeakSet();
-  function walk(node, root, parentId, path) {
-    if (!node || typeof node !== 'object' || typeof node.id !== 'string' || node.kind === 'host-step') return;
-    if (visited.has(node)) { reasons.push('duplicate/cyclic snapshot node omitted'); return; }
-    visited.add(node);
-    const id = node.kind === 'step' && !anchors.has(node.id) ? `${path}/${node.id}` : node.id;
-    const children = Array.isArray(node.children) ? node.children.filter(c => c && typeof c === 'object' && c.kind !== 'host-step') : [];
-    const ownerRole = role(node.agent ?? node.role ?? knownRuns.get(id)?.role);
-    if (node.kind === 'workflow' || node.kind === 'subagent' && children.length > 1 && ownerRole === 'other') { for (const c of children) walk(c, root, parentId, id); return; }
-    if (node.kind === 'subagent' && children.length === 1 && children[0].kind === 'step'
-      && (ownerRole === 'other' || role(children[0].agent ?? children[0].role) === ownerRole)) {
-      const fields = runFields({ ...node, ...children[0], id: node.id }, node.id, parentId);
-      rows.push(fields);
-      for (const c of Array.isArray(children[0].children) ? children[0].children : []) walk(c, root, node.id, id);
-      return;
-    }
-    rows.push(runFields({ ...node, role: node.role ?? knownRuns.get(id)?.role }, id, parentId));
-    for (const c of children) walk(c, root, id, id);
-  }
-  for (const root of snapshot.runs) {
-    if (anchors.has(root?.id)) walk(root, root.id, undefined, root.id);
-    else reasons.push('unbound snapshot roots omitted; branch attribution unknown');
-  }
-  return { rows, reasons };
-}
+const modes = new Set(['single', 'parallel', 'chain', 'workflow']);
+const stepKey = value => Number.isSafeInteger(value) && value >= 0 ? `step:${value}` : undefined;
+const isLaunch = args => !args?.action || args.action === 'resume';
+const orphan = 'orphan notification omitted; no branch launch anchor';
 
 export class SubagentsAdapter {
-  constructor(bus, store, changed, { timeoutMs = 1500, debounceMs = 250 } = {}) {
+  constructor(bus, store, changed, { timeoutMs = 1500, debounceMs = 250, launches } = {}) {
     this.bus = bus; this.store = store; this.changed = changed; this.timeoutMs = timeoutMs; this.debounceMs = debounceMs;
     this.disposers = []; this.pending = new Set(); this.disposed = false; this.historyReasons = new Set();
+    this.launches = launches; this.modes = new Map(); this.asyncRoots = new Set(); this.early = new Map();
+    this.snapshotIds = new Set();
   }
   async request(method) {
     if (this.disposed) return;
@@ -86,7 +34,10 @@ export class SubagentsAdapter {
     });
   }
   async start() {
-    this.disposers.push(this.bus.on('subagents:rpc:v1:ready', () => { if (!this.connecting) void this.connect(); }));
+    this.disposers.push(this.bus.on('subagents:rpc:v1:ready', () => {
+      if (this.connecting) this.readyDuringConnect = true;
+      else void this.connect();
+    }));
     await this.connect();
   }
   async connect() {
@@ -95,16 +46,25 @@ export class SubagentsAdapter {
     try {
       const ping = await this.request('ping');
       if (this.disposed) return;
-      if (!ping || ping.capabilities?.asyncStatusSnapshot?.version !== 1) {
+      if (ping?.capabilities?.asyncStatusSnapshot?.version !== 1 ||
+          ping.session?.sessionId && ping.session.sessionId !== this.store.scope?.sessionId ||
+          ping.session?.sessionFile && ping.session.sessionFile !== this.store.scope?.sessionFile) {
         this.store.reasons.add('observer RPC unavailable; evidenced branch history only'); this.changed(); return;
       }
+      this.enriched = ping.capabilities.asyncActivityDetails?.version === 1;
       for (const off of this.changeDisposers ?? []) off();
       this.changeDisposers = [];
-      // Subscribe BEFORE the initial status read. Events are invalidations, never records.
-      for (const name of new Set(Object.values(record(ping.events)).filter(x => typeof x === 'string' && x.startsWith('subagent:'))))
-        this.changeDisposers.push(this.bus.on(name, () => this.invalidate()));
+      for (const [key, name] of Object.entries(record(ping.events))) {
+        if (typeof name !== 'string' || !name.startsWith('subagent:')) continue;
+        this.changeDisposers.push(this.bus.on(name, event => {
+          this.live(key, event); this.invalidate();
+        }));
+      }
       await this.refresh();
-    } finally { this.connecting = false; }
+    } finally {
+      this.connecting = false;
+      if (this.readyDuringConnect && !this.disposed) { this.readyDuringConnect = false; void this.connect(); }
+    }
   }
   invalidate() {
     if (this.disposed) return;
@@ -119,79 +79,187 @@ export class SubagentsAdapter {
     try {
       const data = await this.request('status');
       if (this.disposed || generation !== this.store.generation) return;
-      const result = snapshotRows(data?.asyncSnapshot, this.store.anchors, this.store.runs);
-      this.store.merge(result.rows, generation);
-      this.store.reasons = new Set([...this.historyReasons, ...result.reasons]);
-      this.changed();
+      const snapshot = data?.asyncSnapshot;
+      const result = snapshotRows(snapshot, this.store.anchors, this.store.runs, this.modes, this.enriched);
+      const present = new Set(list(snapshot?.runs).map(r => r?.id));
+      if ([...this.asyncRoots].some(id => !present.has(id))) result.reasons.push('branch launches missing from snapshot');
+      const seen = new Set();
+      for (const row of result.rows) {
+        if (nativeId(row.id)) this.store.anchors.add(row.id);
+        const local = stageId(row.id, 'step:0');
+        if (row.selfStep && this.store.runs.has(local)) this.store.alias(local, row.id);
+        seen.add(this.store.aliases.get(row.id) ?? row.id);
+      }
+      if ([...this.snapshotIds].some(id => !seen.has(this.store.aliases.get(id) ?? id))) result.reasons.push('previous rows missing from snapshot');
+      for (const id of seen) this.snapshotIds.add(id);
+      this.store.reasons = new Set(result.reasons);
+      this.commit(result.rows);
     } finally {
       this.inFlight = false;
       if (this.trailing && !this.disposed) { this.trailing = false; this.invalidate(); }
     }
   }
-  recoverNested(children, parentId, nativeOwner, seen = new Set()) {
+  commit(rows) {
+    this.store.merge(rows);
+    for (const reason of this.historyReasons) this.store.reasons.add(reason);
+    for (const [id, run] of this.early) if (this.store.anchors.has(id)) { this.early.delete(id); this.notice(run); }
+    if (this.early.size) this.store.reasons.add(orphan); else this.store.reasons.delete(orphan);
+    this.changed();
+  }
+  stage(owner, key, runId) {
+    const local = stageId(owner, key);
+    if (!runId || runId === owner) return local;
+    this.store.anchors.add(runId);
+    if (local) this.store.alias(local, runId);
+    if (!key || /^step:\d+$/.test(key)) this.store.alias(stageId(owner, runId), runId);
+    return runId;
+  }
+  recoverNested(children, parentId, nativeOwner, seen = new Set([nativeOwner])) {
     const rows = [];
-    if (!Array.isArray(children)) return rows;
-    for (const child of children) {
-      const id = string(child?.id);
-      if (!id || seen.has(id) || child.parentRunId && child.parentRunId !== nativeOwner) {
+    for (const child of list(children)) {
+      const id = nativeId(child?.id);
+      if (!id || seen.has(id) || child.parentRunId !== nativeOwner) {
         this.historyReasons.add('incomplete or conflicting nested history omitted'); continue;
       }
       seen.add(id); this.store.anchors.add(id);
-      const steps = Array.isArray(child.steps) ? child.steps.filter(s => s && typeof s === 'object' && !Array.isArray(s)) : [];
-      if (steps.length !== (child.steps?.length ?? 0)) this.historyReasons.add('malformed nested steps omitted');
-      if (steps.length === 1 && child.mode !== 'workflow') {
-        rows.push(runFields({ ...child, ...steps[0], tokens: child.totalTokens }, id, parentId, 2));
-        rows.push(...this.recoverNested(steps[0].children, id, id, seen));
-      } else if (steps.length) {
+      if (modes.has(child.mode)) this.modes.set(id, child.mode);
+      const steps = list(child.steps);
+      const single = (!child.mode || child.mode === 'single') && steps.length <= 1;
+      if (single) {
+        const step = record(steps[0]);
+        rows.push({ ...runFields({ ...child, ...step, status: child.state ?? step.status }, id, parentId, 2, 'metadata'), mode: child.mode });
+        rows.push(...this.recoverNested(step.children, id, id, seen));
+      } else {
         for (const [index, step] of steps.entries()) {
-          const stageId = `${id}/step:${index}`;
-          rows.push(runFields(step, stageId, parentId, 2));
-          rows.push(...this.recoverNested(step.children, stageId, id, seen));
+          if (!step?.agent) { this.historyReasons.add('malformed nested step omitted'); continue; }
+          const stage = stageId(id, stepKey(index));
+          rows.push(runFields(step, stage, parentId, 2, 'metadata'));
+          rows.push(...this.recoverNested(step.children, stage, id, seen));
         }
-      } else if (child.mode !== 'workflow') rows.push(runFields({ ...child, tokens: child.totalTokens }, id, parentId, 2));
-      rows.push(...this.recoverNested(child.children, steps.length === 1 && child.mode !== 'workflow' ? id : parentId, id, seen));
+      }
+      for (const nested of list(child.children)) {
+        const index = nested?.parentStepIndex;
+        const parent = single ? id : steps[index] ? stageId(id, stepKey(index)) : parentId;
+        rows.push(...this.recoverNested([nested], parent, id, seen));
+      }
     }
     return rows;
   }
-  observe({ toolCallId, notification, details, args }, branchToolCalls) {
-    if (this.disposed || !notification && !branchToolCalls.has(toolCallId)) return;
-    const d = record(details), rows = [];
-    const rootId = string(d.runId) ?? string(d.asyncId);
-    if (rootId) this.store.anchors.add(rootId);
-    const launch = record(args);
-    const single = string(launch.agent) && !launch.tasks && !launch.chain && !launch.action;
-    if (rootId && single) rows.push(runFields(launch, rootId, undefined, 2));
-    if (Array.isArray(d.runs) && notification) {
-      for (const run of d.runs) {
-        const runId = string(run?.runId) ?? string(run?.workflowRunId);
-        if (!runId) continue;
-        if (!this.store.anchors.has(runId)) { this.historyReasons.add('orphan notification omitted; no branch launch anchor'); continue; }
-        if (run.agent !== 'workflow') rows.push(runFields(run, runId, undefined, 2));
-        for (const child of Array.isArray(run.childRuns) ? run.childRuns : []) if (string(child?.runId)) {
-          this.store.anchors.add(child.runId); rows.push(runFields(child, child.runId, run.agent === 'workflow' ? undefined : runId, 2));
-        }
-      }
+  live(key, event) {
+    if (!event || this.disposed) return;
+    if (key === 'childStatus' && event.type === 'subagent.child-status' && event.version === 1 &&
+        this.store.anchors.has(event.runId) && this.modes.get(event.runId) === 'workflow') {
+      const id = this.stage(event.runId, event.workflowKey ?? event.childId, nativeId(event.childRunId));
+      if (id) this.commit([runFields({ agent: event.agent, label: event.label, state: event.status === 'started' ? 'running' : event.status }, id)]);
+      return;
     }
-    if (Array.isArray(d.results) && rootId) {
-      for (const result of d.results) {
-        if (!Number.isSafeInteger(result?.index) || result.index < 0) { this.historyReasons.add('foreground stage identity unavailable'); continue; }
-        const runId = string(result.runId) ?? rootId;
-        // Own native run identity is stronger than a scoped foreground index.
-        const key = runId !== rootId || d.mode === 'single' || single ? runId : `${rootId}/step:${result.index}`;
-        if (runId !== rootId) {
-          this.store.anchors.add(runId);
-          this.store.alias(`${rootId}/${result.workflowKey ?? `step:${result.index}`}`, runId);
-          this.store.alias(`${rootId}/${runId}`, runId);
-        }
-        const request = single ? launch : record((launch.tasks ?? launch.chain)?.[result.index]);
-        rows.push(runFields({ ...request, ...result }, key, undefined, 2));
-        rows.push(...this.recoverNested(result.children, key, runId));
-      }
+    if (!['asyncComplete', 'asyncStarted'].includes(key)) return;
+    const scope = this.store.scope;
+    if (!event.sessionId || event.sessionId !== scope?.sessionId && event.sessionId !== scope?.sessionFile) return;
+    const id = nativeId(event.runId ?? event.id);
+    if (!id || event.id && event.id !== id) return;
+    const launch = this.launches?.get(event.toolCallId);
+    if (!this.store.anchors.has(id) && launch && isLaunch(launch) && !event.parentWorkflowRunId && event.mode === 'single') {
+      this.observe({ toolCallId: event.toolCallId, args: launch, details: { asyncId: id, mode: 'single' } }, this.launches);
+    }
+    if (this.modes.get(event.parentWorkflowRunId) === 'workflow') this.stage(event.parentWorkflowRunId, event.workflowKey, id);
+    if (!this.store.anchors.has(id)) return;
+    if (key === 'asyncComplete') this.results(id, event, {}, 'async-complete');
+    else if (event.mode === 'single') this.commit([runFields({ agent: event.agent, description: event.description }, id)]);
+  }
+  notice(run) {
+    const id = nativeId(run?.runId ?? run?.workflowRunId);
+    if (!id) { this.historyReasons.add('notification identity unavailable'); return; }
+    if (!this.store.anchors.has(id)) {
+      // A completion can precede its launch receipt. Retain only display evidence, never previews or paths.
+      this.early.set(id, { runId: id, agent: run.agent, status: run.status, durationMs: run.durationMs,
+        childRuns: list(run.childRuns).map(c => ({ runId: c?.runId, workflowKey: c?.workflowKey, agent: c?.agent, status: c?.status })) });
+      return;
+    }
+    const rows = [];
+    const mode = this.modes.get(id);
+    if ((!mode || mode === 'single') && run.agent !== 'workflow') rows.push(runFields({ agent: run.agent, status: run.status, durationMs: run.durationMs }, id, undefined, 2));
+    for (const child of list(run.childRuns)) {
+      const childId = this.stage(id, child?.workflowKey, nativeId(child?.runId));
+      if (childId && childId !== id) rows.push(runFields({ agent: child.agent, status: child.status }, childId, mode === 'single' ? id : undefined, 2));
+      else this.historyReasons.add('notification child identity unavailable');
     }
     this.store.merge(rows);
-    for (const reason of this.historyReasons) this.store.reasons.add(reason);
-    this.changed();
-    if (rootId && this.changeDisposers?.length) this.invalidate();
+  }
+  results(id, d, launch, source, partial = false) {
+    const rows = [], mode = this.modes.get(id) ?? d.mode ?? (this.store.runs.has(id) ? 'single' : undefined);
+    const single = mode === 'single', rank = source === 'wait' ? 3 : 4;
+    const inventory = d.workflowChildren;
+    if (inventory?.version === 1 && inventory.workflowRunId === id) {
+      if (!inventory.inventoryComplete && !partial) this.historyReasons.add('incomplete workflow inventory');
+      for (const child of list(inventory.children)) {
+        const key = this.stage(id, child?.childId, nativeId(child?.runId));
+        if (key) rows.push(runFields(child, key, undefined, 2, 'metadata'));
+      }
+    }
+    if (single && source !== 'tool') rows.push(runFields({ agent: d.agent, state: d.state, durationMs: d.durationMs, totalTokens: d.totalTokens }, id, undefined, rank));
+    const results = list(d.results).slice();
+    if (results.every(r => stepKey(r?.index))) results.sort((a, b) => a.index - b.index);
+    const requests = launch.tasks ?? list(launch.chain).flatMap(step => Array.isArray(step?.parallel) ? step.parallel : [step]);
+    const attached = new Set();
+    for (const result of results) {
+      const native = nativeId(result?.runId);
+      const index = stepKey(result?.index);
+      const own = single && (!native || native === id);
+      if (!result || own && results.length !== 1 ||
+          source === 'tool' && !index && !native || result.runId && !native) {
+        this.historyReasons.add('result identity unavailable'); continue;
+      }
+      const key = own ? id : this.stage(id, result.workflowKey ?? index, native);
+      if (!key) { this.historyReasons.add('stage identity unavailable'); continue; }
+      const request = single && own ? launch : record(requests[result.index]);
+      const progress = result.progress ?? list(d.progress).find(p => p?.index === result.index);
+      const fields = runFields({ ...result, progress, exitCode: partial ? undefined : result.exitCode,
+        label: request.label ?? result.label, sessionName: result.sessionName ?? progress?.sessionName, agent: result.agent ?? request.agent,
+        requestedModel: result.requestedModel ?? request.model, thinking: result.thinking ?? progress?.thinking ?? request.thinking },
+        key, single && !own ? id : undefined, partial ? 1 : rank, partial ? 'metadata' : source);
+      rows.push(fields);
+      for (const child of list(result.children)) attached.add(child?.id);
+      rows.push(...this.recoverNested(result.children, key, native ?? id));
+    }
+    for (const child of list(d.nestedChildren)) if (!attached.has(child?.id)) {
+      const parent = single ? id : stageId(id, stepKey(child?.parentStepIndex));
+      rows.push(...this.recoverNested([child], parent, id));
+    }
+    this.commit(rows);
+  }
+  observe({ toolCallId, notification, slash, details, args, partial, order }, branchToolCalls) {
+    if (this.disposed || !notification && !slash && !branchToolCalls.has(toolCallId)) return;
+    const d = record(details), launch = record(args);
+    if (notification) {
+      for (const run of list(d.runs)) this.notice(run);
+      for (const completion of list(d.completions)) {
+        const id = nativeId(completion?.runId);
+        if (id && this.store.anchors.has(id)) this.results(id, completion, {}, 'wait');
+        else this.historyReasons.add('unbound wait result omitted');
+      }
+      this.commit([]); return;
+    }
+    if (!isLaunch(launch) || d.mode === 'management') return;
+    if (d.toolCallId && toolCallId && d.toolCallId !== toolCallId) {
+      this.historyReasons.add('conflicting tool identity'); this.commit([]); return;
+    }
+    const id = nativeId(d.asyncId ?? d.runId);
+    if (!id || d.asyncId && d.runId && d.asyncId !== d.runId) {
+      if (!partial && (launch.agent || d.runId || d.asyncId)) { this.historyReasons.add('launch identity unavailable'); this.commit([]); }
+      return;
+    }
+    const fresh = !this.store.anchors.has(id);
+    this.store.anchors.add(id);
+    if (d.asyncId) this.asyncRoots.add(id);
+    const mode = modes.has(d.mode) ? d.mode : launch.tasks ? 'parallel' : launch.chain ? 'chain' : launch.workflow ? 'workflow' : 'single';
+    this.modes.set(id, mode);
+    if (mode === 'single') {
+      const { agent, label, sessionName, model, thinking, planTask } = launch;
+      this.store.merge([{ ...runFields({ agent, label, sessionName, model, thinking, planTask }, id), order, mode }]);
+    }
+    this.results(id, d, launch, 'tool', partial);
+    if (fresh && this.changeDisposers?.length) this.invalidate();
   }
   dispose() {
     if (this.disposed) return;

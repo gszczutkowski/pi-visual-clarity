@@ -1,3 +1,5 @@
+const terminal = new Set(['complete', 'completed', 'failed', 'partial', 'stopped', 'rejected']);
+
 export class BranchRuns {
   generation = 0;
   runs = new Map();
@@ -12,33 +14,60 @@ export class BranchRuns {
   }
   alias(from, to) {
     if (from === to) return;
+    // A reused workflow key is no longer proof of a particular attempt.
+    if (this.aliases.has(from) && this.aliases.get(from) !== to) {
+      this.aliases.set(from, null);
+      this.reasons.add('ambiguous stage identity');
+      return;
+    }
     this.aliases.set(from, to);
-    if (this.runs.has(from)) { const row = this.runs.get(from); this.runs.delete(from); this.merge([{ ...row, id: to }]); }
+    if (this.runs.has(from)) {
+      const row = this.runs.get(from);
+      this.runs.delete(from); this.merge([{ ...row, id: to }]);
+      for (const child of this.runs.values()) if (child.parentId === from) child.parentId = to;
+    }
   }
   merge(rows, generation = this.generation) {
     if (generation !== this.generation) return false;
     for (const observed of rows) {
-      const row = { ...observed, id: this.aliases.get(observed.id) ?? observed.id };
-      if (row.parentId) row.parentId = this.aliases.get(row.parentId) ?? row.parentId;
-      const previous = this.runs.get(row.id) ?? {};
-      const next = { ...previous };
-      for (const [key, value] of Object.entries(row)) {
-        if (value === undefined || key === 'role' && value === 'other' && previous.role || key === 'label' && value === row.id && previous.label) continue;
-        const labelField = key === 'label' || key === 'labelRank';
-        if (labelField && (row.labelRank ?? 0) < (previous.labelRank ?? 0)) continue;
-        const placeholder = labelField && ((row.labelRank ?? 0) > (previous.labelRank ?? 0) || previous.label === row.id) || key === 'role' && previous.role === 'other';
-        if (!placeholder && previous[key] !== undefined && (row.evidenceRank ?? 0) < (previous.evidenceRank ?? 0) && !['executionState', 'turns', 'tokens'].includes(key)) continue;
-        if (key === 'executionState' && ['complete', 'completed', 'failed', 'partial', 'stopped', 'rejected'].includes(previous[key])) continue;
-        next[key] = ['turns', 'tokens'].includes(key) && previous[key] !== undefined ? Math.max(value, previous[key]) : value;
+      if (this.aliases.get(observed.id) === null) { this.reasons.add('ambiguous stage identity'); continue; }
+      const id = this.aliases.get(observed.id) ?? observed.id;
+      const parentId = this.aliases.get(observed.parentId) ?? observed.parentId;
+      const previous = this.runs.get(id) ?? {};
+      const next = { ...previous, id };
+      if (parentId && parentId !== id && !previous.parentId) next.parentId = parentId;
+      // Field provenance is independent: a receipt with a label knows nothing about a later result.
+      if (!previous.label || observed.labelRank > previous.labelRank) {
+        next.label = observed.label; next.labelRank = observed.labelRank;
       }
-      this.runs.set(row.id, next);
+      if (!previous.role || previous.role === 'other') next.role = observed.role;
+      if (observed.workOutcome && (!previous.workOutcome || observed.outcomeRank > previous.outcomeRank)) {
+        next.workOutcome = observed.workOutcome;
+        if (previous.workOutcome !== next.workOutcome) next.explanation = undefined;
+        next.outcomeSource = observed.outcomeSource; next.outcomeRank = observed.outcomeRank;
+      }
+      if (observed.workOutcome === next.workOutcome && observed.explanation &&
+          (!next.explanation || observed.outcomeRank >= next.outcomeRank)) next.explanation = observed.explanation;
+      if (observed.executionState && (!terminal.has(previous.executionState) ||
+          terminal.has(observed.executionState) && observed.stateRank > previous.stateRank)) {
+        next.executionState = observed.executionState; next.stateRank = observed.stateRank;
+      }
+      if (observed.model && (!previous.model || observed.modelRank > previous.modelRank)) {
+        next.model = observed.model; next.modelId = observed.modelId; next.modelRank = observed.modelRank;
+      }
+      for (const key of ['featureId', 'mode', 'selfStep', 'startedAt', 'order', 'requestedModel', 'thinking'])
+        if (observed[key] !== undefined) next[key] ??= observed[key];
+      for (const key of ['turns', 'tokens', 'durationMs'])
+        if (observed[key] !== undefined) next[key] = Math.max(previous[key] ?? 0, observed[key]);
+      for (const key of ['acceptance', 'parentDecision']) if (observed[key] !== undefined) next[key] = observed[key];
+      this.runs.set(id, next);
     }
     return true;
   }
   counts() {
     const rows = [...this.runs.values()];
     const steps = rows.filter(r => r.role !== 'coordinator');
-    return { features: new Set(rows.filter(r => r.role === 'coordinator').map(r => r.featureId ?? r.id)).size,
+    return { features: new Set(rows.filter(r => r.role === 'coordinator').map(r => r.featureId ? `task:${r.featureId}` : `run:${r.id}`)).size,
       steps: steps.length, done: steps.filter(r => ['complete', 'completed'].includes(r.executionState)).length,
       incomplete: this.reasons.size > 0 };
   }

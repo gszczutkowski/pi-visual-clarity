@@ -12,7 +12,7 @@ Example with two features (not a screenshot):
 │  ├─ 󰢻 Implementacja · Zmiany gotowe · model-a · high · 8 turns            │
 │ 󰝶 ├─ 󰛐 Przegląd · Brak walidacji sesji · model-b · high · 4 turns          │
 │ ◐ └─ 󰂕 Testy · model-c · medium · 3 turns · 12000 token · 48s              │
-│  󰒍 F2 · Eksport raportów · Brak środowiska do testów                      │
+│  󰒍 F2 · Eksport raportów · zablokowano: Brak środowiska do testów         │
 │  ├─ 󰢻 Implementacja · Eksport gotowy · model-a · high · 6 turns            │
 │  ├─ 󰛐 Przegląd · model-b · high · 2 turns · 8000 token · 31s              │
 │  └─ 󰂕 Testy · model-c · medium                                            │
@@ -43,7 +43,7 @@ Normalize roles to lowercase and replace spaces/underscores with hyphens. Always
 | --- | --- |
 | queued / pending |  |
 | running | Animated half-circle; static `◐` for reduced motion |
-| complete / completed |  |
+| complete / completed without a work outcome | ? · wynik niedostępny |
 | failed |  |
 | partial |  |
 | paused |  |
@@ -54,6 +54,7 @@ Normalize roles to lowercase and replace spaces/underscores with hyphens. Always
 | Work outcome (finished work only) | Symbol | Default explanation |
 | --- | --- | --- |
 | complete |  | wynik pozytywny |
+| passed |  | zaliczono |
 | failed |  | niepowodzenie |
 | partial |  | wynik częściowy |
 | changes_required | 󰝶 | wymagane zmiany |
@@ -62,7 +63,7 @@ Normalize roles to lowercase and replace spaces/underscores with hyphens. Always
 | not_verified |  | niezweryfikowano |
 | stopped |  | zatrzymano |
 
-While running, queued or paused, the panel shows execution state. For finished work with a recorded outcome, it shows the outcome symbol and explanation (or default text), subject to available width. A finished child without a recorded outcome shows `?` and `wynik nieodnotowany`; a standalone agent without outcome evidence keeps its execution symbol. A coordinator reports its **own** run, not a roll-up of children. `acceptance: rejected` appears separately unless the execution state or work outcome already says `rejected`. A successful exit or positive outcome does not prove parent acceptance.
+While running, queued or paused, the panel shows execution state. For finished work with a recorded outcome, it shows the outcome symbol and explanation (or default text), subject to available width. A successfully finished process without outcome evidence shows `?` and `wynik niedostępny` for **every** role. Failed, rejected, stopped and partial execution keep their own icons when the work outcome is absent. `partial`, `blocked` and `not_verified` prefix the excerpt with distinct default explanations because they share ``. A coordinator reports its **own** run, not a roll-up of children. `acceptance: rejected` appears separately for ledger/parent rejection unless the execution state or work outcome already says `rejected`. `review-required` is not a negative review. A successful exit or positive outcome does not prove parent acceptance.
 
 ### Running indicator
 
@@ -83,16 +84,20 @@ The adapters supply local rows to the renderer. These lookup paths describe sour
 | --- | --- |
 | `id`, `parentId` | Native run IDs, confirmed child relationships and launch metadata. Scope local step IDs such as `step:0` to their owning run. |
 | `featureId` | Coordinator's explicit `planTask.taskId`; feature counts fall back to the run identity. |
-| `role`, `label` | `agent` then `role`; `label`, `sessionName`, `name`, then `task`/`description`, finally ID. Sparse updates do not overwrite stronger names. |
-| `executionState` | `execution.status`, then `status`, then `state`. Unknown states such as `detached` do not imply completion. |
-| `workOutcome`, explanation | Recognized `structuredOutput.status` plus a non-empty `summary` or `reason`; failed structured output, prose and exit codes do not qualify. |
+| `role`, `label` | `agent` then `role`; explicit launch/step `label` → `sessionName` or stage `name` → public display `description` → agent → short ID. Keep the first equally strong label. Never use raw `task` or `goal` (prompts), UUID labels or technical wrapper names. |
+| `executionState` | Recognized `execution.status`, `status`, `state` or progress; final exit code only as execution fallback. `detached` is not completion. An active update cannot reopen a finished run. |
+| `workOutcome`, explanation | Exact allowlist above. Final tool/async completion `structuredOutput` → saved wait projection → capability-gated observer `outcome`. Require a non-empty string `summary` or `reason` for structured output. Reject partial output, failed structured capture, wrong types and unrecognized statuses. Only the dedicated observer projection may omit both strings. `outcomeSource` records provenance, not proof that the report is true. |
 | `acceptance` | `acceptance.status` describes the ledger, not the work outcome or process exit. A parent decision is separate evidence (`acceptance.parentDecision`). |
 | `model`, `requestedModel` | Actual model from `resolvedModel` or the agent's own assistant reply. `requestedModel` or launch/snapshot `model` is the display fallback when actual model is unknown. The compact view uses the observed model ID as-is. For requested models it omits the longest prefix that matches a provider and model in Pi's registry, preserving unresolved IDs intact. Both full values remain in the row data. |
 | `thinking`, `turns` | `thinking`; `turnCount`, `activity.turnCount`, `progress.turnCount`, then `usage.turns`. |
 | `tokens` | `tokens.total`, `activity.tokens`, `progress.tokens`, then `usage.input + usage.output` when both are known. |
 | `durationMs` | `durationMs`, then the value in `activity`, `progress` or `progressSummary`, then `endedAt - startedAt` when valid. |
 
-Coordinators are identified by **role**, not node kind. The adapter flattens `workflow` wrappers, collapses a matching `subagent` and its own single `step`, and skips `host-step`. Live and saved rows merge by native identity or a confirmed alias, never by similar labels/prompts or opaque Fleet keys.
+Coordinators are identified by **role**, not node kind. Flatten `workflow` and known chain/parallel containers; ignore `host-step`. In v1 a single local `step:0` under `subagent` can represent the owner's execution. Require compatible roles and a single-run launch or an uncontradicted v1 shape (only one direct step, no child omissions or previously established self step). Never collapse a foreign native ID, another key or several steps by role. Keep the owner's state; visit nested runs **both** under the step and beside it. V1 cannot distinguish every one-lane projection from a single run; see the [observer proposal](pi-subagents-observer.md).
+
+Scope keys by owner even when another root has the same text. Only explicit result, inventory or child-event metadata binds an alias to a native run. A reused key is ambiguous: retain both native attempts, stop applying key-only updates and mark lower bounds. No joins by label, prompt, Fleet key, role order, model or fix-round count. Prefer sibling `startedAt` when all are known, otherwise branch call order where available, then stable observation order.
+
+Feedback uses a single line of `summary` or `reason`. Strip ANSI, controls, directional overrides, excess whitespace and redundant summary prefixes. Reject recognizable JSON, paths, credentials, hashes, contract markers and process boilerplate; use the status text when no useful fragment survives. This is a conservative filter, **not** a general secret detector: report authors should keep display text non-sensitive. Limit text to 160 terminal cells, then fit with an ellipsis using Pi's Unicode width functions. Reserve a short outcome, keep whole metrics in priority order (model, thinking, turns, tokens, duration), and spend remaining width on the excerpt. Narrower views drop trailing metrics before clipping the title to leave some outcome text. The coordinator stays compact.
 
 ## Counts and acceptance examples
 
@@ -103,7 +108,9 @@ Coordinators are identified by **role**, not node kind. The adapter flattens `wo
 
 ## Observation, refresh and recovery
 
-- Pi supplies current-branch launch calls, tool results and notifications. The adapter binds status roots to native launch IDs before admitting them and their confirmed descendants. Foreground results with no separate run ID use the owning run and stable stage index. The extension does not read result artifacts from disk.
+- Pi `getBranch()` supplies launch calls, matching tool results and custom messages. Cache launch arguments by `toolCallId`: `tool_execution_end` has no `args`. Replay persisted additions at settlement, retaining earlier evidence. Bind native `asyncId`/`runId` from a launch (including resume or slash result), not a status/control lookup. Foreground indices are scoped to their owner. A notification alone cannot anchor an orphan. Use only `details.runs[]`/`childRuns[]`, not notification text or output paths.
+- `subagent:async-started` and `subagent:async-complete` require the owning session ID/file and branch identity (known run, exact launch call or confirmed workflow parent). Completion can contain `results[]` with structured output and nested summaries. `childStatus` supplies workflow keys and sometimes native IDs/labels. Observe already-emitted `bg_wait` and `subagent-wait-subscription` `details.completions[]` for known runs only. Do not issue wait calls. `NestedRunSummary` can supply session names and metrics, not validated verdicts in 0.90.0.
 - The read-only integration uses **in-process observer RPC v1**, not HTTP or `pi --mode rpc`. It subscribes to the request-specific reply before sending `ping` or `status`, validates the envelope, and unsubscribes on reply, timeout or disposal.
-- If `ping` advertises snapshot v1, the adapter subscribes to advertised changes before the first status read. Change events invalidate the view's snapshot rather than supplying records. Bursts coalesce over 250 ms with at most one read in flight and one trailing refresh. There is no polling.
-- A bounded, unavailable or unbound snapshot is not proof of an idle branch. If RPC is unavailable, only evidenced branch history is shown. Branch replacement or shutdown cancels old subscriptions and requests; late replies cannot update the new branch.
+- If `ping` advertises snapshot v1, the adapter subscribes to advertised changes before the first status read. Use scoped typed event evidence immediately; change hints invalidate the snapshot. Bursts coalesce over 250 ms with at most one read in flight and one trailing refresh. There is no polling.
+- A bounded, unavailable or unbound snapshot is not proof of an idle branch. If RPC is unavailable, only evidenced branch history is shown. Branch replacement or shutdown cancels old subscriptions and requests; late replies cannot update the new branch. A same-path compaction retains observed rows. Reload starts from branch history; 0.90.0 does not promise to replay finished jobs or completion events. Missing snapshot launches/rows, omissions and unavailable identity are lower bounds. `tests/activity-observer.test.mjs` exercises two distinct coordinators and eight completed stages (ten scrollable rows) under both contracts.
+- The panel performs local computation only: no extra model tokens, prompts, tools, context writes or model requests. Neither rendering nor scrolling reads the bus, session, registry or filesystem. No child transcript, reasoning, log, artifact or private module is needed.

@@ -28,7 +28,7 @@ test('execution, verdict, acceptance, requested and actual model never collapse 
   assert.match(prepareRows(new Map([['r', row]]))[0].text, / · actual · acceptance: rejected$/);
   assert.equal(runFields({ model: 'launch-only', exitCode: 0 }, 'x').model, undefined);
   assert.equal(runFields({ exitCode: 0, finalOutput: 'complete' }, 'x').workOutcome, undefined);
-  assert.equal(stateLabel({ executionState: 'completed', parentId: 'p' }).explanation, 'wynik nieodnotowany');
+  assert.equal(stateLabel({ executionState: 'completed', parentId: 'p' }).explanation, 'wynik niedostępny');
   assert.equal(stateLabel({ executionState: 'detached' }).symbol, '?');
 });
 test('compact model names prefer actual models and fall back to requested models', () => {
@@ -83,14 +83,14 @@ test('sparse terminal notification cannot freeze a UUID label or unknown role ov
   const row = store.runs.get('run');
   assert.equal(row.label, 'Przegląd'); assert.equal(row.role, 'reviewer');
   assert.equal(row.executionState, 'completed'); assert.equal(row.durationMs, 189000);
-  assert.match(prepareRows(store.runs)[0].text, /Przegląd · p\/model · high · 4 turns · 189s/);
+  assert.match(prepareRows(store.runs)[0].text, /Przegląd · wynik niedostępny · p\/model · high · 4 turns · 189s/);
   assert.deepEqual(store.counts(), { features: 0, steps: 1, done: 1, incomplete: false });
   adapter.dispose();
 });
 test('launch coordinator survives an untyped snapshot wrapper and keeps its real child', () => {
   const store = new BranchRuns(); store.reset({});
   const adapter = new SubagentsAdapter(bus(), store, () => {});
-  adapter.observe({ toolCallId: 'call', args: { agent: 'coordinator', task: 'Logowanie', planTask: { taskId: 'F1' } }, details: { asyncId: 'feature', mode: 'single', results: [] } }, new Set(['call']));
+  adapter.observe({ toolCallId: 'call', args: { agent: 'coordinator', label: 'Logowanie', planTask: { taskId: 'F1' } }, details: { asyncId: 'feature', mode: 'single', results: [] } }, new Set(['call']));
   store.merge(snapshotRows({ kind: 'pi-subagents.async-status-snapshot', version: 1, runs: [{ id: 'feature', kind: 'subagent', label: 'coordinator', state: 'running', children: [
     { id: 'worker-id', kind: 'step', agent: 'worker', label: 'Implementacja', state: 'failed' },
   ] }] }, store.anchors, store.runs).rows);
@@ -107,10 +107,11 @@ test('parallel launch metadata follows stable result indices rather than complet
   adapter.observe({ toolCallId: 'call', args: { tasks: [
     { agent: 'worker', task: 'Implementation', model: 'p/worker' },
     { agent: 'reviewer', task: 'Review', model: 'p/reviewer' },
-  ] }, details: { runId: 'group', mode: 'parallel', results: [{ index: 1, agent: 'reviewer' }, { index: 0, agent: 'worker' }] } }, new Set(['call']));
-  assert.equal(store.runs.get('group/step:1').label, 'Review');
+  ] }, details: { runId: 'group', mode: 'parallel', results: [{ index: 1, agent: 'reviewer', sessionName: 'Check inputs' }, { index: 0, agent: 'worker', sessionName: 'Add inputs' }] } }, new Set(['call']));
+  assert.deepEqual(prepareRows(store.runs).map(r => r.id), ['group/step:0', 'group/step:1']);
+  assert.equal(store.runs.get('group/step:1').label, 'Check inputs');
   assert.equal(store.runs.get('group/step:1').requestedModel, 'p/reviewer');
-  assert.equal(store.runs.get('group/step:0').label, 'Implementation');
+  assert.equal(store.runs.get('group/step:0').label, 'Add inputs');
   assert.equal(store.runs.size, 2);
   adapter.dispose();
 });

@@ -38,7 +38,7 @@ test('real Pi in-memory SessionManager sibling tree: identical labels, custom_me
 test('branch replay retains launch names, requested models and coordinator identity from empty receipts', () => {
   const sm = SessionManager.inMemory(process.cwd());
   sm.appendMessage(message('Delegating', [{ type: 'toolCall', id: 'call', name: 'subagent', arguments: {
-    agent: 'coordinator', task: 'Eksport raportów', model: 'p/model', thinking: 'high', planTask: { taskId: 'F2' },
+    agent: 'coordinator', label: 'Eksport raportów', task: 'Private prompt', model: 'p/model', thinking: 'high', planTask: { taskId: 'F2' },
   } }]));
   sm.appendMessage({ role: 'toolResult', toolName: 'subagent', toolCallId: 'call', content: [], timestamp: 2, isError: false, details: { asyncId: 'run', mode: 'single', results: [] } });
   sm.appendCustomMessageEntry('subagent-notify', 'Finished', true, { runs: [{ runId: 'run', agent: 'coordinator', status: 'completed' }] });
