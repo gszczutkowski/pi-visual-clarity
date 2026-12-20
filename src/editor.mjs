@@ -53,6 +53,24 @@ export function mountNavigation(ctx, tui) {
   // Pi 1.8.0 and 1.10.0 retain the regular component tree in both modes. Never call
   // setEditorComponent: it restores text but discards undo/history/paste state.
   const slot = tui?.children?.[4], editor = slot?.children?.[0];
+  // During /reload Pi keeps a temporary Container here until after session_start.
+  if (slot?.constructor === Container && editor?.constructor === Container && slot.render === Container.prototype.render) {
+    const descriptor = Object.getOwnPropertyDescriptor(slot, 'render'), original = slot.render;
+    let waiting = true, unmount;
+    const restore = () => {
+      if (slot.render !== render) return;
+      if (descriptor) Object.defineProperty(slot, 'render', descriptor); else delete slot.render;
+    };
+    function render(...args) {
+      if (waiting && slot.children[0] !== editor) {
+        waiting = false; restore();
+        unmount = mountNavigation(ctx, tui);
+      }
+      return original.apply(this, args);
+    }
+    slot.render = render;
+    return () => { waiting = false; restore(); unmount?.(); };
+  }
   const names = ['render', 'renderTopBorder', 'renderBottomBorder', 'handleMouse', 'border'];
   if (slot?.constructor !== Container || editor?.constructor !== CustomEditor || typeof editor.pageScroll !== 'function'
     || Object.hasOwn(editor, 'hits') || names.some(name => name !== 'border' && editor[name] !== CustomEditor.prototype[name])) {

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.5.1]
+
+- Restore prompt navigation after `/reload` by waiting for Pi's temporary reload screen to give way to the native editor; avoid the false hooks-unavailable warning without replacing the editor or losing draft, undo, history, paste or autocomplete state.
+
 ## [0.5.0]
 
 - Explain transcript compatibility fallbacks with the running Pi version and the specific missing or mismatched layout element, without changing native-view safety guards.

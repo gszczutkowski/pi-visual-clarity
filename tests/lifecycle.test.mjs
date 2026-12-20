@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import manifest from '../package.json' with { type: 'json' };
-import { UserMessageComponent, AssistantMessageComponent } from '@earendil-works/pi-coding-agent';
+import { UserMessageComponent, AssistantMessageComponent, CustomEditor } from '@earendil-works/pi-coding-agent';
+import { Container } from '@earendil-works/pi-tui';
 import { harness, message, bus } from './helpers.mjs';
 
 const [entry] = manifest.pi.extensions;
@@ -51,6 +52,26 @@ test('10 sibling branch switches + 10 simulated reload lifecycles: no row leaks,
   assert.equal(h.chat.render, native); assert.equal(h.events.listeners.size, 1);
   await h.commands.get('clarity').handler('on', h.ctx); await flush();
   h.handlers.get('session_shutdown')({}, h.ctx); h.server(); assert.equal(h.events.listeners.size, 0);
+});
+test('reload session_start mounts navigation only after Pi restores its native editor', async () => {
+  const h = setup(), warnings = [];
+  h.ctx.ui.notify = text => warnings.push(text);
+  const editor = new CustomEditor(h.tui, { borderColor: x => x, selectList: {} }, { matches: () => false });
+  editor.setText(Array.from({ length: 30 }, (_, i) => `Line ${i}`).join('\n'));
+  const slot = new Container(), originalSlotRender = slot.render, originalRender = editor.render;
+  h.tui.children[4] = slot;
+  for (let i = 0; i < 10; i++) {
+    slot.clear(); slot.addChild(new Container());
+    h.handlers.get('session_start')({ reason: 'reload' }, h.ctx); await flush();
+    slot.render(80); assert.equal(editor.render, originalRender);
+    slot.clear(); slot.addChild(editor);
+    assert.match(slot.render(80)[0], /24 more/);
+    assert.notEqual(editor.render, originalRender); assert.equal(slot.render, originalSlotRender);
+    h.handlers.get('session_shutdown')({ reason: 'reload' }, h.ctx);
+    assert.equal(editor.render, originalRender);
+    h.replaceRuntime();
+  }
+  assert.deepEqual(warnings, []); h.server();
 });
 test('live tool updates carry launch labels and model requests into Async activity', async () => {
   const h = setup();
