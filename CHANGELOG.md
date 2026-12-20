@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.4.0]
+
+- Fix Async activity tree and counts for single runs with nested agents. Retain branch launch labels, workflow identities and prior rows across sparse updates. Mark incomplete counts as lower bounds.
+- Show filtered work outcomes (including `passed`) from typed results, live completions and saved waits. Distinguish unavailable verdicts from execution failures and parent acceptance, and keep room for metrics on narrow screens. No extra model requests or model input.
+
 ## [0.3.1]
 
 - Avoid a transcript crash when a subagent exchange lacks the newer display body, falling back to its original message text (including older module output retained across reloads).

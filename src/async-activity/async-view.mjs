@@ -1,14 +1,17 @@
 import { visibleWidth, truncateToWidth, stripTerminalSequences } from '@earendil-works/pi-tui';
 import { frame } from '../frames.mjs';
 const icons = { coordinator: '󰒍', worker: '󰢻', reviewer: '󰛐', tester: '󰂕', documenter: '󰨸', scout: '󰆌', architect: '󰺾' };
-const symbols = { queued: '', pending: '', running: '◐', complete: '', completed: '', failed: '', partial: '', paused: '', stopped: '', rejected: '' };
-const outcomes = { complete: ['', 'wynik pozytywny'], failed: ['', 'niepowodzenie'], partial: ['', 'wynik częściowy'], changes_required: ['󰝶', 'wymagane zmiany'], rejected: ['', 'odrzucono'], blocked: ['', 'zablokowano'], not_verified: ['', 'niezweryfikowano'], stopped: ['', 'zatrzymano'] };
-const finished = state => ['complete', 'completed', 'failed', 'partial', 'stopped', 'rejected'].includes(state);
-const clean = value => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
+const symbols = { queued: '', pending: '', running: '◐', failed: '', partial: '', paused: '', stopped: '', rejected: '' };
+const outcomes = { complete: ['', 'wynik pozytywny'], passed: ['', 'zaliczono'], failed: ['', 'niepowodzenie'], partial: ['', 'wynik częściowy'], changes_required: ['󰝶', 'wymagane zmiany'], rejected: ['', 'odrzucono'], blocked: ['', 'zablokowano'], not_verified: ['', 'niezweryfikowano'], stopped: ['', 'zatrzymano'] };
 export function stateLabel(row) {
-  if (finished(row.executionState) && outcomes[row.workOutcome]) return { symbol: outcomes[row.workOutcome][0], explanation: row.explanation ?? outcomes[row.workOutcome][1] };
-  if (finished(row.executionState) && row.parentId) return { symbol: '?', explanation: 'wynik nieodnotowany' };
-  return { symbol: symbols[row.executionState] ?? '?', explanation: row.message };
+  const state = row.executionState;
+  if (['complete', 'completed', 'partial', 'failed', 'stopped', 'rejected'].includes(state) && Object.hasOwn(outcomes, row.workOutcome)) {
+    const [symbol, fallback] = outcomes[row.workOutcome];
+    const prefix = symbol === '' && row.explanation ? `${fallback}: ` : '';
+    return { symbol, explanation: prefix + (row.explanation ?? fallback) };
+  }
+  if (['complete', 'completed', 'partial'].includes(state)) return { symbol: state === 'partial' ? '' : '?', explanation: 'wynik niedostępny' };
+  return { symbol: Object.hasOwn(symbols, state) ? symbols[state] : '?' };
 }
 function requestedName(model, isQualifiedModel) {
   if (!model) return;
@@ -26,17 +29,24 @@ export function prepareRows(runs, isQualifiedModel = () => false) {
     if (!children.has(parent)) children.set(parent, []);
     children.get(parent).push(row);
   }
+  for (const siblings of children.values()) {
+    const key = siblings.every(r => r.startedAt !== undefined) ? 'startedAt' : 'order';
+    if (siblings.every(r => r[key] !== undefined)) siblings.sort((a, b) => a[key] - b[key]);
+  }
   function walk(row, prefix = '', branch = '') {
     if (visited.has(row.id)) return;
     visited.add(row.id);
-    const state = stateLabel(row), facts = [state.explanation];
+    const state = stateLabel(row), facts = [];
     if (row.role !== 'coordinator') {
       facts.push(row.modelId ?? row.model ?? requestedName(row.requestedModel, isQualifiedModel));
       facts.push(row.thinking, row.turns === undefined ? undefined : `${row.turns} turns`, row.tokens === undefined ? undefined : `${row.tokens} token`, row.durationMs === undefined ? undefined : `${Math.round(row.durationMs / 1000)}s`);
     }
-    if (row.acceptance === 'rejected' && row.workOutcome !== 'rejected' && row.executionState !== 'rejected') facts.push('acceptance: rejected');
-    result.push({ id: row.id, running: row.executionState === 'running', symbol: state.symbol,
-      text: `${prefix}${branch}${icons[row.role] ?? '󱙺'} ${clean(row.label)}${facts.filter(x => x !== undefined && x !== '').map(x => ` · ${clean(x)}`).join('')}` });
+    if ((row.acceptance === 'rejected' || row.parentDecision === 'rejected') && row.workOutcome !== 'rejected' && row.executionState !== 'rejected') facts.push('acceptance: rejected');
+    const icon = Object.hasOwn(icons, row.role) ? icons[row.role] : '󱙺';
+    const title = `${prefix}${branch}${icon} ${row.label}`;
+    const metrics = facts.filter(Boolean);
+    result.push({ id: row.id, running: row.executionState === 'running', ...state, title, metrics,
+      text: [title, state.explanation, ...metrics].filter(Boolean).join(' · ') });
     const siblings = children.get(row.id) ?? [];
     siblings.forEach((child, i) => walk(child, prefix + (branch ? branch === '└─ ' ? '   ' : '│  ' : ''), i === siblings.length - 1 ? '└─ ' : '├─ '));
   }
@@ -44,6 +54,19 @@ export function prepareRows(runs, isQualifiedModel = () => false) {
   // Malformed cycles must not hang or silently lose observed stages.
   all.filter(row => !visited.has(row.id)).forEach(row => walk(row));
   return result;
+}
+function fit(row, width) {
+  if (visibleWidth(row.text) <= width) return row.text;
+  const reserve = row.explanation && width >= 24 ? Math.min(20, visibleWidth(row.explanation) + 3, Math.floor(width / 3)) : 0;
+  const title = truncateToWidth(row.title, Math.max(1, width - reserve), '…');
+  let free = width - visibleWidth(title), suffix = '';
+  for (const metric of row.metrics) {
+    const cells = 3 + visibleWidth(metric);
+    if (cells > free - reserve) break;
+    suffix += ` · ${metric}`; free -= cells;
+  }
+  const feedback = row.explanation && free >= 7 ? ` · ${truncateToWidth(row.explanation, free - 3, '…')}` : '';
+  return title + feedback + suffix;
 }
 export class AsyncView {
   offset = 0; phase = 0; rows = []; visible = true;
@@ -70,10 +93,15 @@ export class AsyncView {
     const c = this.counts ?? { features: 0, steps: 0, done: 0 }, plus = c.incomplete ? '+' : '';
     const totals = `features ${c.features}${plus} · steps ${c.steps}${plus} · ${c.done}/${c.steps}${plus} done`;
     const hidden = this.offset || this.rows.length > this.pageSize() ? `${this.offset} above · ${Math.max(0, this.rows.length - this.offset - this.pageSize())} below` : '';
-    const text = this.slice().map(row => `${row.running ? ['◐', '◓', '◑', '◒'][this.phase] : row.symbol} ${row.text}`);
-    if (hidden) text.push(hidden);
-    if (this.reasons?.length) text.push(`Lower bounds: ${this.reasons.join('; ')}`);
-    const body = { render: inner => text.map(line => truncateToWidth(line, inner)), invalidate() {} };
+    const body = { render: inner => {
+      const text = this.slice().map(row => {
+        const symbol = row.running ? ['◐', '◓', '◑', '◒'][this.phase] : row.symbol;
+        return `${symbol} ${fit(row, inner - visibleWidth(symbol) - 1)}`;
+      });
+      if (hidden) text.push(truncateToWidth(hidden, inner));
+      if (this.reasons?.length) text.push(truncateToWidth(`Lower bounds: ${this.reasons.join('; ')}`, inner));
+      return text;
+    }, invalidate() {} };
     this.content = frame(body, { title: 'Async activity 󰁝 󰁅', suffix: totals });
     const lines = this.content.render(width), header = stripTerminalSequences(lines[0] ?? '');
     this.hits = ['󰁝', '󰁅'].flatMap((icon, index) => header.includes(icon) ? [{ x: visibleWidth(header.split(icon)[0]), end: visibleWidth(header.split(icon)[0]) + visibleWidth(icon), direction: index ? 1 : -1 }] : []);

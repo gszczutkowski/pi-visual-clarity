@@ -43,7 +43,7 @@ A fallback/unsupported-layout warning, wrong copy or lost content **fails this g
 ## Existing branch activity / diagnostics
 
 1. In an already approved test session with **previously evidenced** subagent work, navigate between two sibling branches. Expected: only native IDs launched on the current path (and confirmed descendants); identical labels are not a match. Do not launch agents just to populate the panel; mark unavailable evidence as `not_verified`.
-2. Scroll the Async panel locally. Expected: totals unchanged; offscreen/paused/queued stages still counted; positive work outcome and parent acceptance are not inferred from `done`.
+2. Scroll the Async panel locally. Expected: totals unchanged; offscreen/paused/queued stages still counted; a coordinator's own execution is not a second row. Unknown work after completion reads `wynik niedostępny`; neither work success nor acceptance follows from `done`. Compare narrow and wide layouts: single-line feedback yields to available metrics without displacing tree symbols. After reload, check for lower bounds if the observer no longer has the branch's jobs.
 3. Hide it with `/clarity activity hide`. Expected: no visible-running animation; observer remains event-driven, not a periodic status request. Static reduced motion uses no animation timer.
 4. Check the four running glyphs during genuine ongoing work. Expected: legible equal-width cells with no shifting role icon/tree columns.
 5. If diagnostics are desired, explicitly set `diagnostics.enabled: true` in the approved base config, then reload. Expected: private local capture only under Pi's resolved agent directory; do not enable it for sensitive work unintentionally.
