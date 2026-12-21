@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.6.1]
+
+- Validate subagent exchange display and copy sources and Pi branch replay at runtime. Keep legacy text-only exchanges and isolate incompatible rows or branch facts instead of interrupting Pi.
+- Fall back independently when transcript, editor, footer or Async activity hooks fail, including rejected redraws and unexpected asynchronous replies to synchronous hooks. Ignore stale mouse controls after a renderer is replaced. Keep views mounted after malformed tree/compaction contexts so a valid callback can recover. Warn once per compatibility reason in Pi, retaining the last usable notifier.
+- Replay saved pi-subagents 0.90.0 `options.script` launches and unset placeholders without treating status lookups as launches. Reject invalid slash request IDs and explicit run IDs, and keep independently valid activity fields when completeness or execution flags are malformed. Omit only the affected input/output total when branch counts are incomplete. Keep branch evidence when the optional observer is unavailable or incompatible.
+- Keep full model labels on failed registry lookups. Preserve footer rendering and avoid accumulating branch redraw or observer listeners when teardown cannot be confirmed.
+- Keep workflow notification placeholders local to their owning run until a real child ID arrives, and reject conflicting notification parents. Ignore malformed verdict flags and unsupported job-change events without dropping valid activity metrics.
+- Bound leaked footer and observer listeners across independent reloads when Pi cannot confirm cleanup. Keep native transcript rows visible if an exchange recognizer unexpectedly returns a Promise.
+
 ## [0.6.0]
 
 - Fix duplicate Async activity headings and inflated feature counts when a single run's own step appears beside other lanes or uses its owner's ID. Keep real nested coordinators and retries separate.

@@ -50,10 +50,12 @@ test('working status wins collisions; short draft matches native borders', () =>
   for (const e of [editor, native]) e.setText('short');
   assert.equal(editor.render(80)[0], native.render(80)[0]);
 });
-test('another editor before or after mounting is never reclaimed', () => {
+test('another editor before or after mounting is never reclaimed', async () => {
   const warnings = []; let factory = () => 'foreign';
   const ctx = { ui: { getEditorComponent: () => factory, setEditorComponent: value => { factory = value; }, notify: x => warnings.push(x) } };
-  const foreign = factory; mountNavigation(ctx)(); assert.equal(factory, foreign); assert.equal(warnings.length, 1);
+  const foreign = factory; mountNavigation(ctx)(); assert.equal(factory, foreign);
+  await Promise.resolve();
+  assert.equal(warnings.length, 1);
   const { tui } = setup();
   const native = new CustomEditor(tui, theme, keys);
   const slot = new Container(); slot.addChild(native); tui.children = [null, null, null, null, slot];

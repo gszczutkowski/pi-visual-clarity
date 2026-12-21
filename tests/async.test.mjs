@@ -68,7 +68,8 @@ test('coordinator state is its OWN state, not the single child; native result ID
   store.merge(snapshotRows(snapshot, store.anchors).rows);
   assert.equal(store.runs.get('root').executionState, 'running'); assert.equal(store.runs.size, 2);
   const adapter = new SubagentsAdapter(bus(), store, () => {});
-  adapter.observe({ toolCallId: 'native-call', details: { runId: 'root', mode: 'parallel', results: [{ index: 0, runId: 'child-id', agent: 'worker', execution: { status: 'failed' } }] } }, new Set(['native-call']));
+  adapter.observe({ toolCallId: 'native-call', args: { tasks: [{ agent: 'worker', task: 'Implement fixture' }] },
+    details: { runId: 'root', mode: 'parallel', results: [{ index: 0, runId: 'child-id', agent: 'worker', execution: { status: 'failed' } }] } }, new Set(['native-call']));
   store.merge(snapshotRows(snapshot, store.anchors).rows);
   assert.equal(store.runs.size, 2); assert.equal(store.runs.has('root/child-id'), false); assert.ok(store.runs.has('child-id'));
   adapter.dispose();
@@ -115,6 +116,17 @@ test('parallel launch metadata follows stable result indices rather than complet
   assert.equal(store.runs.size, 2);
   adapter.dispose();
 });
+test('structured chain launch validates parallel lanes before binding grouped result indices', () => {
+  const store = new BranchRuns(); store.reset({});
+  const adapter = new SubagentsAdapter(bus(), store, () => {});
+  const details = { runId: 'chain', mode: 'chain', results: [{ index: 1, agent: 'tester' }] }, ids = new Set(['call']);
+  adapter.observe({ toolCallId: 'call', args: { chain: [{ agent: 'worker' }, { parallel: [{}] }] }, details }, ids);
+  assert.equal(store.anchors.size, 0); assert.equal(store.runs.size, 0);
+  adapter.observe({ toolCallId: 'call', args: { chain: [{ agent: 'worker' }, { parallel: [{ agent: 'tester', task: 'Verify', label: 'Verify the result' }] }] }, details }, ids);
+  assert.ok(store.anchors.has('chain'));
+  assert.equal(store.runs.get('chain/step:1').label, 'Verify the result');
+  adapter.dispose();
+});
 test('async counters are right aligned while header controls remain visible at narrow widths', () => {
   const view = new AsyncView({ terminal: { rows: 20 }, requestRender() {} }, { reducedMotion: true });
   view.update(fixture());
@@ -129,19 +141,27 @@ test('saved progress duration is retained without inventing unknown metrics', ()
 test('RPC subscribes before emit, coalesces invalidations, trailing read, ignores stale response, no idle polling', async () => {
   const events = bus(), store = new BranchRuns(); store.reset({ sessionId: 's', leaf: 'left' }, ['left']);
   let requests = 0, held;
+  const warnings = [], changed = 'subagent:jobs-changed';
+  const invalid = () => { for (const payload of [null, {}, { version: 2 }, { version: '1' }, [{ version: 1 }]]) events.emit(changed, payload); };
   events.on('subagents:rpc:v1:request', r => {
     assert.ok(events.listeners.has(`subagents:rpc:v1:reply:${r.requestId}`));
     const reply = data => events.emit(`subagents:rpc:v1:reply:${r.requestId}`, { version: 1, requestId: r.requestId, success: true, data });
     if (r.method === 'ping') reply({ capabilities: { asyncStatusSnapshot: { version: 1 } }, events: { jobsChanged: 'subagent:jobs-changed' } });
     else { requests++; held = reply; if (requests === 1) reply({ asyncSnapshot: { kind: 'pi-subagents.async-status-snapshot', version: 1, omitted: {}, runs: [] } }); }
   });
-  const adapter = new SubagentsAdapter(events, store, () => {}, { debounceMs: 5, timeoutMs: 100 }); await adapter.start();
+  const adapter = new SubagentsAdapter(events, store, () => {}, { debounceMs: 5, timeoutMs: 100, warning: (_feature, reason) => warnings.push(reason) });
+  await adapter.start();
   assert.equal(requests, 1);
-  for (let i = 0; i < 10; i++) events.emit('subagent:jobs-changed', {});
+  invalid(); await delay(12);
+  assert.equal(requests, 1);
+  assert.deepEqual(warnings, ['incompatible event or branch activity data; invalid data omitted.']);
+  for (let i = 0; i < 10; i++) events.emit(changed, { version: 1 });
   await delay(12); assert.equal(requests, 2);
-  events.emit('subagent:jobs-changed', {});
+  events.emit(changed, { version: 1 });
   held({ asyncSnapshot: { kind: 'pi-subagents.async-status-snapshot', version: 1, omitted: {}, runs: [] } });
   await delay(12); assert.equal(requests, 3);
+  invalid(); assert.equal(adapter.trailing, false);
+  assert.equal(warnings.length, 1);
   store.reset({ sessionId: 's', leaf: 'right' }, ['right']);
   held({ asyncSnapshot: { kind: 'pi-subagents.async-status-snapshot', version: 1, omitted: {}, runs: [{ id: 'left', kind: 'subagent', agent: 'worker', state: 'complete' }] } });
   await delay(10); assert.equal(store.runs.size, 0);
@@ -167,4 +187,20 @@ test('one animation timer, prepared rows only; hidden/offscreen/idle/reduced-mot
   view.dispose();
   const reduced = new AsyncView({ terminal: { rows: 20 }, requestRender() {} }, { reducedMotion: true, setInterval() { throw Error('timer forbidden'); } });
   reduced.update(store); reduced.render(80); reduced.dispose();
+});
+
+for (const trigger of ['timer', 'update', 'scroll', 'visibility']) test(`a rejected ${trigger} repaint is contained and releases the timer`, async () => {
+  const store = fixture();
+  let tick, failure = 0, stopped = 0, rejecting = false;
+  const view = new AsyncView({ terminal: { rows: 20 }, requestRender() {
+    if (rejecting) return Promise.reject(Error('private repaint failure'));
+  } }, { setInterval(fn) { tick = fn; return 42; }, clearInterval(id) { assert.equal(id, 42); stopped++; }, onFailure() { failure++; } });
+  view.update(store);
+  rejecting = true;
+  ({ timer: tick, update: () => view.update(store), scroll: () => view.scroll(1), visibility: () => view.setVisible(true) })[trigger]();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(failure, 1); assert.equal(stopped, 1);
+  assert.deepEqual(view.render(80), []);
+  tick(); view.dispose();
+  assert.equal(stopped, 1);
 });

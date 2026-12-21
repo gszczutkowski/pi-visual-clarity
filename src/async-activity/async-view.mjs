@@ -1,5 +1,6 @@
 import { visibleWidth, truncateToWidth, stripTerminalSequences } from '@earendil-works/pi-tui';
 import { frame } from '../frames.mjs';
+import { effect } from '../compat.mjs';
 const icons = { coordinator: '󰒍', worker: '󰢻', reviewer: '󰛐', tester: '󰂕', documenter: '󰨸', scout: '󰆌', architect: '󰺾' };
 const symbols = { queued: '', pending: '', running: '◐', failed: '', partial: '', paused: '', stopped: '', rejected: '' };
 const outcomes = { complete: ['', 'wynik pozytywny'], passed: ['', 'zaliczono'], failed: ['', 'niepowodzenie'], partial: ['', 'wynik częściowy'], changes_required: ['󰝶', 'wymagane zmiany'], rejected: ['', 'odrzucono'], blocked: ['', 'zablokowano'], not_verified: ['', 'niezweryfikowano'], stopped: ['', 'zatrzymano'] };
@@ -19,7 +20,9 @@ function requestedName(model, isQualifiedModel) {
   // Match the longest provider prefix confirmed by the registry, not the first slash.
   for (let slash = model.lastIndexOf('/'); slash > 0; slash = model.lastIndexOf('/', slash - 1)) {
     const id = model.slice(slash + 1);
-    if (id && isQualifiedModel(model.slice(0, slash), id)) return id;
+    const match = id && isQualifiedModel(model.slice(0, slash), id);
+    if (match === undefined) break; // A failed lookup cannot rule out the longer prefix.
+    if (match) return id;
   }
   return model;
 }
@@ -71,23 +74,33 @@ function fit(row, width) {
 }
 export class AsyncView {
   offset = 0; phase = 0; rows = []; visible = true;
-  constructor(tui, { reducedMotion = false, isQualifiedModel, setInterval: start = setInterval, clearInterval: stop = clearInterval } = {}) {
+  constructor(tui, { reducedMotion = false, isQualifiedModel, onFailure, setInterval: start = setInterval, clearInterval: stop = clearInterval } = {}) {
     this.tui = tui; this.reducedMotion = reducedMotion; this.isQualifiedModel = isQualifiedModel; this.start = start; this.stop = stop;
+    this.onFailure = onFailure;
   }
   update(store) {
     this.rows = prepareRows(store.runs, this.isQualifiedModel); this.counts = store.counts(); this.reasons = [...store.reasons];
-    this.syncTimer(); this.tui.requestRender();
+    this.syncTimer(); this.redraw();
+  }
+  redraw() {
+    if (!this.disposed) effect(() => this.tui.requestRender(), () => {
+      if (!this.disposed) { this.dispose(); this.onFailure?.(); }
+    });
   }
   pageSize() { return Math.max(2, Math.min(8, Math.floor(this.tui.terminal.rows / 4))); }
   slice() { return this.rows.slice(this.offset, this.offset + this.pageSize()); }
   syncTimer() {
     this.offset = Math.max(0, Math.min(this.offset, Math.max(0, this.rows.length - this.pageSize())));
     const animate = !this.disposed && this.visible && !this.reducedMotion && this.slice().some(row => row.running);
-    if (animate && !this.timer) this.timer = this.start(() => { this.phase = (this.phase + 1) % 4; this.tui.requestRender(); }, 100);
+    if (animate && !this.timer) this.timer = this.start(() => {
+      if (this.disposed) return;
+      this.phase = (this.phase + 1) % 4;
+      this.redraw();
+    }, 100);
     if (!animate && this.timer) { this.stop(this.timer); this.timer = undefined; }
   }
-  scroll(direction) { this.offset += direction * this.pageSize(); this.syncTimer(); this.tui.requestRender(); }
-  setVisible(value) { this.visible = value; this.syncTimer(); this.tui.requestRender(); }
+  scroll(direction) { this.offset += direction * this.pageSize(); this.syncTimer(); this.redraw(); }
+  setVisible(value) { this.visible = value; this.syncTimer(); this.redraw(); }
   render(width) {
     this.width = width; this.syncTimer();
     if (!this.visible || !this.rows.length && !this.reasons?.length) return [];
@@ -117,5 +130,8 @@ export class AsyncView {
     if (event.type === 'wheel' && event.wheelDelta) { this.scroll(event.wheelDelta > 0 ? 1 : -1); return { handled: true }; }
   }
   invalidate() {}
-  dispose() { this.disposed = true; this.setVisible(false); }
+  dispose() {
+    this.disposed = true; this.visible = false; this.hits = [];
+    if (this.timer) { this.stop(this.timer); this.timer = undefined; }
+  }
 }

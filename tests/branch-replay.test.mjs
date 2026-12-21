@@ -54,7 +54,8 @@ test('branch replay retains launch names, requested models and coordinator ident
 test('run-scoped nested foreground history reconstructs real parent links and native IDs without files', () => {
   const store = new BranchRuns(); store.reset({});
   const adapter = new SubagentsAdapter(bus(), store, () => {});
-  adapter.observe({ toolCallId: 'native-call', details: { runId: 'feature', mode: 'single', results: [{ index: 0, agent: 'coordinator', execution: { status: 'running' }, children: [
+  adapter.observe({ toolCallId: 'native-call', args: { agent: 'coordinator', task: 'Coordinate fixture' },
+    details: { runId: 'feature', mode: 'single', results: [{ index: 0, agent: 'coordinator', execution: { status: 'running' }, children: [
     { id: 'worker-run', parentRunId: 'feature', mode: 'single', steps: [{ agent: 'worker', status: 'completed', sessionName: 'Implementation' }] },
     { id: 'review-run', parentRunId: 'feature', mode: 'single', steps: [{ agent: 'reviewer', status: 'running' }] },
   ] }] } }, new Set(['native-call']));
