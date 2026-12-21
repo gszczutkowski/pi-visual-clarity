@@ -1,5 +1,5 @@
 import { VERSION, UserMessageComponent, AssistantMessageComponent, ToolExecutionComponent, CustomMessageComponent } from '@earendil-works/pi-coding-agent';
-import { Container, Markdown, Spacer, Text, stripTerminalSequences } from '@earendil-works/pi-tui';
+import { Container, Markdown, Spacer, Text, stripTerminalSequences, sliceByColumn } from '@earendil-works/pi-tui';
 import { conversation } from './conversation.mjs';
 import { exchangeMessage, exchangeTool, exchangeReply } from './subagent-exchanges.mjs';
 import { sourceText, visibleThinking } from '../pi-adapter.mjs';
@@ -41,7 +41,7 @@ function promptBody(row) {
     },
   };
 }
-function part(row, kind) {
+function part(row, kind, padding = row.outputPad) {
   if (kind === 'thinking' && row.lastMessage.content.some(b => b.type === 'thinking' && b.redacted && b.thinking)) {
     const source = row;
     row = new AssistantMessageComponent({ ...source.lastMessage, content: source.lastMessage.content.filter(b => b.type !== 'thinking' || !b.redacted) }, source.hideThinkingBlock, source.markdownTheme, '', source.outputPad, source.markdownTransformers, source.messageId, source.timestamp);
@@ -55,9 +55,15 @@ function part(row, kind) {
         : children.filter(c => !(c instanceof Markdown) && !(c instanceof Text));
       // Hidden thinking is not source text and must not become a synthesized heading.
       content = vertical(selected.filter((c, index) => kind !== 'thinking' || !(row.thinkingVisibilityOverrides.get(index) ?? row.hideThinkingBlock)));
-      return content.render(width);
+      if (padding === row.outputPad) return content.render(width);
+      // Replace only Pi's outer padding; retain Markdown indentation and native hit regions.
+      const inner = Math.max(1, width - 2 * padding);
+      return content.render(inner + 2 * row.outputPad).map(line => ' '.repeat(padding) + sliceByColumn(line, row.outputPad, inner));
     },
-    handleMouse(event) { return content?.handleMouse(event); },
+    handleMouse(event) {
+      const delta = row.outputPad - padding;
+      return content?.handleMouse({ ...event, x: event.x + delta, width: event.width + 2 * delta });
+    },
   };
 }
 
@@ -207,11 +213,11 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       copy: value => doCopy(key, value), feedback: () => feedback(key) });
   }
   function item(r) {
-    if (r.kind === 'thinking') return part(handles.get(r.id), 'thinking');
+    if (r.kind === 'thinking') return part(handles.get(r.id), 'thinking', 2);
     if (r.kind === 'progress') {
       const native = handles.get(r.id);
       const tools = r.tools.map(key => handles.get(key));
-      return heading(native instanceof AssistantMessageComponent ? part(native, 'text') : r.text, tools.length > 0, () => expanded(r.id), () => toggle(r.id), vertical(tools), ctx.ui.theme.appearance === 'light' ? '89;89;89' : '176;176;176');
+      return heading(native instanceof AssistantMessageComponent ? part(native, 'text', 0) : r.text, tools.length > 0, () => expanded(r.id), () => toggle(r.id), vertical(tools), ctx.ui.theme.appearance === 'light' ? '89;89;89' : '176;176;176');
     }
     if (r.kind === 'error') {
       const body = vertical([plain(`${r.stack ? expanded(r.id) ? '▾' : '▸' : ''} ${r.message}`), plain(`Logged to ${r.path}`), ...(r.stack && expanded(r.id) ? [plain(r.stack)] : [])]);

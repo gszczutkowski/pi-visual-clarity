@@ -106,17 +106,19 @@ export class AsyncView {
     if (!this.visible || !this.rows.length && !this.reasons?.length) return [];
     const c = this.counts ?? { features: 0, steps: 0, done: 0 }, plus = c.incomplete ? '+' : '';
     const totals = `features ${c.features}${plus} · steps ${c.steps}${plus} · ${c.done}/${c.steps}${plus} done`;
-    const hidden = this.offset || this.rows.length > this.pageSize() ? `${this.offset} above · ${Math.max(0, this.rows.length - this.offset - this.pageSize())} below` : '';
+    const above = this.offset, below = Math.max(0, this.rows.length - this.offset - this.pageSize());
     const body = { render: inner => {
       const text = this.slice().map(row => {
         const symbol = row.running ? ['◐', '◓', '◑', '◒'][this.phase] : row.symbol;
         return `${symbol} ${fit(row, inner - visibleWidth(symbol) - 1)}`;
       });
-      if (hidden) text.push(truncateToWidth(hidden, inner));
+      if (above) text.unshift(truncateToWidth(`... ${above} above`, inner));
+      if (below) text.push(truncateToWidth(`... ${below} below`, inner));
       if (this.reasons?.length) text.push(truncateToWidth(`Lower bounds: ${this.reasons.join('; ')}`, inner));
       return text;
     }, invalidate() {} };
-    this.content = frame(body, { title: 'Async activity 󰁝 󰁅', suffix: totals });
+    const title = ['Async activity', above ? '󰁝' : '', below ? '󰁅' : ''].filter(Boolean).join(' ');
+    this.content = frame(body, { title, suffix: totals });
     const lines = this.content.render(width), header = stripTerminalSequences(lines[0] ?? '');
     this.hits = ['󰁝', '󰁅'].flatMap((icon, index) => header.includes(icon) ? [{ x: visibleWidth(header.split(icon)[0]), end: visibleWidth(header.split(icon)[0]) + visibleWidth(icon), direction: index ? 1 : -1 }] : []);
     return lines;
