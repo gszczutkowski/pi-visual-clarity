@@ -7,7 +7,7 @@
 Example with two features (not a screenshot):
 
 ```text
-╭─ Async activity 󰁝 󰁅 ──────────────────── features 2 · steps 6 · 3/6 done ─╮
+╭─ Async activity ───────────────────────── features 2 · steps 6 · 3/6 done ─╮
 │ ◐ 󰒍 F1 · Logowanie                                                        │
 │  ├─ 󰢻 Implementacja · Zmiany gotowe · model-a · high · 8 turns            │
 │ 󰝶 ├─ 󰛐 Przegląd · Brak walidacji sesji · model-b · high · 4 turns          │
@@ -19,7 +19,7 @@ Example with two features (not a screenshot):
 ╰───────────────────────────────────────────────────────────────────────────╯
 ```
 
-- Header: fixed `Async activity`, local up/down scroll controls `󰁝` / `󰁅`, and counters. Bound the viewport, indicate hidden rows and scroll without changing totals or stealing normal editor navigation.
+- Header: fixed `Async activity`, local up/down scroll controls `󰁝` / `󰁅` only for directions with hidden rows, and counters. Show `... N above` before the visible rows and `... N below` after them, omitting either line when its count is zero. Bound the viewport and scroll without changing totals or stealing normal editor navigation.
 - Coordinator: symbol, normal role icon, feature label, then a short outcome explanation if available. No model, thinking, turns, tokens or duration on compact headings.
 - Agent: symbol, tree branch, normal role icon, task label, then ` · `-separated outcome explanation, model name (actual model, falling back to requested; known provider prefix and `requested` label omitted), thinking, `N turns`, `N token`, duration and `acceptance: rejected` when applicable. Omit unavailable fields and their separators; unknown metrics are not zero. Standalone agents need no synthetic coordinator or branch.
 - `├─`, `└─` and `│` show actual parent/child and sibling relationships, not role order. Icons are Nerd Font glyphs supplied by the view, not API data. Keep textual state and outcome distinct in any details view; glyphs alone are ambiguous.

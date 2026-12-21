@@ -130,8 +130,8 @@ test('structured chain launch validates parallel lanes before binding grouped re
 test('async counters are right aligned while header controls remain visible at narrow widths', () => {
   const view = new AsyncView({ terminal: { rows: 20 }, requestRender() {} }, { reducedMotion: true });
   view.update(fixture());
-  assert.match(view.render(100)[0], /Async activity 󰁝 󰁅 ─+ features 2 · steps 6 · 3\/6 done ─╮/);
-  assert.match(view.render(30)[0], /Async activity 󰁝 󰁅/);
+  assert.match(view.render(100)[0], /Async activity 󰁅 ─+ features 2 · steps 6 · 3\/6 done ─╮/);
+  assert.match(view.render(30)[0], /Async activity 󰁅/);
   view.dispose();
 });
 test('saved progress duration is retained without inventing unknown metrics', () => {

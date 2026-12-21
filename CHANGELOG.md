@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.6.2]
+
+- Align Agent activity thinking, progress headings, wrapped text and later paragraphs in one text column, without changing Markdown indentation or native tool cards.
+- Show Async activity hidden-row counts above and below the visible list separately; omit zero counts and unavailable scroll arrows.
+
 ## [0.6.1]
 
 - Validate subagent exchange display and copy sources and Pi branch replay at runtime. Keep legacy text-only exchanges and isolate incompatible rows or branch facts instead of interrupting Pi.
