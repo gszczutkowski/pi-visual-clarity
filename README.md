@@ -1,6 +1,6 @@
 # pi-visual-clarity
 
-Read-only conversation presentation for **Pi 1.8.0 and 1.10.0**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
+Read-only conversation presentation for **Pi >=1.8.0 (stable)**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
 
 **Status: implemented and component-tested; physical target-terminal acceptance is pending.** A native fallback does not pass acceptance.
 
@@ -8,7 +8,7 @@ Project docs: [architecture and footer layouts](docs/architecture.md) · [transc
 
 ## Installation and safety
 
-Requires Node.js 24+ and **Pi 1.8.0 or 1.10.0**. GitHub installations execute code with your user's permissions. Review the source before installing; an agent must obtain explicit approval for the exact non-npm source before installing or loading it.
+Requires Node.js 24+ and **Pi >=1.8.0 (stable)**. GitHub installations execute code with your user's permissions. Review the source before installing; an agent must obtain explicit approval for the exact non-npm source before installing or loading it.
 
 Install a fixed release:
 
@@ -148,13 +148,13 @@ npm run check
 
 Node 24+. Tests resolve installed host packages using `npm root -g`; set `PI_TEST_HOST` to the installed `pi-coding-agent` directory if necessary. No dependency installation, Pi session launch, credentials, agents or real clipboard access are required. Temporary test data stays in unique `tests/.tmp/` directories and is removed by its owning fixture.
 
-`npm run check` is a syntax check, **not** a TypeScript typecheck. The test suite covers native transcript and editor components, transcript compatibility reasons, Pi 1.10.0 bundled virtual-module imports, a real in-memory SessionManager sibling tree, replay and sparse/stale observer replies, simulated runtime replacement, bounded diagnostics and concurrent Node writers. For mouse, clipboard and actual reload behavior, see [physical terminal acceptance](docs/terminal-acceptance.md).
+`npm run check` is a syntax check, **not** a TypeScript typecheck. The test suite covers native transcript and editor components, transcript compatibility reasons, bundled Pi virtual-module imports, a real in-memory SessionManager sibling tree, replay and sparse/stale observer replies, simulated runtime replacement, bounded diagnostics and concurrent Node writers. For mouse, clipboard and actual reload behavior, see [physical terminal acceptance](docs/terminal-acceptance.md).
 
 ## Versioning and releases
 
 Versions use SemVer. While below 1.0, minor releases may introduce breaking changes; patch releases contain compatible fixes. `CHANGELOG.md` records changes and is read by Pi after a package version increases.
 
-GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and a matrix of Pi 1.8.0 and 1.10.0 test hosts. No extension is installed or loaded into a Pi session by CI.
+GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and a matrix of Pi 1.8.0, 1.10.0, 1.11.0 and latest stable test hosts. No extension is installed or loaded into a Pi session by CI.
 
 **One-time release setup:** In GitHub **Settings → Rules → Rulesets**, activate a tag ruleset for `v*` that restricts updates and deletions, with no bypass actors. Leave tag creation allowed. Only after enabling that ruleset, set the Actions repository variable `RELEASE_TAGS_PROTECTED` to `true`. Remove the variable before disabling the rule. The workflow does not inspect the ruleset; the variable confirms the repository-side protection that keeps the tag fixed between verification and publication.
 
@@ -172,7 +172,7 @@ Do not move published tags. No build artifacts or npm publication are needed for
 
 ## Compatibility limits / outstanding decision
 
-- Full transcript and editor geometry use guarded private **Pi 1.8.0 and 1.10.0** seams. Only these exact versions are supported. A failed transcript render returns native lines in the same frame; an incompatible exchange keeps its native row, or displays validated text without a copy button if only the copy source is invalid. The native editor keeps its draft. The footer and widget fall back independently.
+- Full transcript and editor geometry use guarded private seams on **Pi >=1.8.0 (stable)**. Newer stable versions are admitted by version, but must still pass native-layout, hook and ownership checks; private APIs are not guaranteed to remain backward compatible. A failed transcript render returns native lines in the same frame; an incompatible exchange keeps its native row, or displays validated text without a copy button if only the copy source is invalid. The native editor keeps its draft. The footer and widget fall back independently.
 - Invalid Pi branch data or a malformed tree/compaction callback hides unverifiable branch facts until a valid branch can be read, without unmounting the other views. A bad input or output count omits only that token total. Incompatible optional pi-subagents replies, events and launch receipts are omitted without erasing safe branch evidence. If a failed listener cannot be removed, observation falls back to branch evidence rather than adding listeners on each remount. An absent observer or an RPC timeout is not a version mismatch.
 - Pi exposes a single public footer slot with no getter. Initial registration can replace an earlier extension's footer; later replacements are left alone. If a branch redraw listener cannot be removed, the footer still renders on Pi redraws without adding more listeners to that provider. Set `footer: false` to leave the slot unused by this extension.
 - Pi shows each compatibility reason once per extension load, without session content or exception details. Check the Pi/extension versions above and use `/clarity on` or `/reload` to retry after fixing the reported feature. Use `/clarity off` to disable these views. Fallback does not pass target-terminal acceptance. These guards do not cover errors inside Pi itself or imports that fail before the extension can run.

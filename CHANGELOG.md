@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [0.6.3]
+
+- Require stable Pi >=1.8.0 instead of an exact-version allowlist, restoring transcript rendering and prompt navigation on Pi 1.11.0. Keep native-layout, hook and foreign-owner guards for incompatible hosts. Test Pi 1.11.0 and the latest stable host in CI.
+- Expand bundled-host checks to cover Agent activity, visible thinking, progress, tool expansion and final answers across widths, input modes and appearance settings. Replace the removed private editor geometry helper in tests with observable navigation checks.
+
 ## [0.6.2]
 
 - Align Agent activity thinking, progress headings, wrapped text and later paragraphs in one text column, without changing Markdown indentation or native tool cards.

@@ -7,9 +7,10 @@ import { BranchRuns } from '../src/async-activity/branch-runs.mjs';
 import { snapshotRows } from '../src/async-activity/subagents-adapter.mjs';
 import { copySource } from '../src/transcript/clipboard.mjs';
 import { message, harness } from './helpers.mjs';
+import { supportsPiVersion } from '../src/compat.mjs';
 
 test('installed native prototype: prompt → tool → streaming answer, notice, resize, source copy and teardown', async () => {
-  assert.ok(['1.8.0', '1.10.0'].includes(VERSION));
+  assert.ok(supportsPiVersion(VERSION));
   let copied;
   const h = harness(async text => { copied = text; return 'confirmed'; });
   const prompt = 'Full **prompt**\n\n    indented\n' + 'word '.repeat(60);
@@ -60,7 +61,7 @@ test('clipboard feedback: read-back confirmation, OSC fallback unconfirmed, fail
 });
 
 test('supported versions require the verified transcript shape in both input modes', () => {
-  for (const version of ['1.8.0', '1.10.0']) {
+  for (const version of ['1.8.0', '1.8.1', '1.9.0', '1.10.0', '1.11.0', '1.100.0', '2.0.0']) {
     for (const mode of ['regular', 'fullscreen']) {
       const h = harness(); h.tui.mode = mode;
       assert.equal(locateTranscript(h.tui, version), h.chat);
@@ -73,7 +74,7 @@ test('supported versions require the verified transcript shape in both input mod
 });
 
 for (const { name, version = VERSION, change = () => {}, reason } of [
-  { name: 'unsupported version', version: '2.0.0', reason: 'unsupported version; supported: 1.8.0, 1.10.0' },
+  { name: 'unsupported version', version: '1.7.99', reason: 'unsupported version; requires Pi >=1.8.0 (stable)' },
   { name: 'missing root children', change: h => { delete h.tui.children; }, reason: 'document missing at root child 0' },
   { name: 'missing document', change: h => { h.tui.children = []; }, reason: 'document missing at root child 0' },
   { name: 'wrong document type', change: h => { h.tui.children[0] = new Text('private content', 0, 0); }, reason: 'expected native Container at root child 0 (constructor mismatch)' },

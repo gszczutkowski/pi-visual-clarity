@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        pi-version: ['1.8.0', '1.10.0']
+        pi-version: ['1.8.0', '1.10.0', '1.11.0', 'latest']
     steps:
       - uses: actions/checkout@v6
         with:

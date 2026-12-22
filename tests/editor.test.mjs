@@ -32,7 +32,9 @@ test('soft wraps, resize, stale hits, right clicks and regular input mode are in
   assert.match(editor.render(80)[0], /more/);
   click(editor, '󰞕', 80, 'right'); const before = editor.getCursor();
   assert.deepEqual(editor.getCursor(), before);
-  click(editor, '󰞕'); assert.equal(editor.findCurrentVisualLine(editor.buildVisualLineMap(editor.lastWidth)), 0);
+  click(editor, '󰞕'); assert.equal(editor.getCursor().line, 0);
+  assert.doesNotMatch(editor.render(80)[0], /more/);
+  assert.match(editor.render(80).at(-1), /more/);
   editor.render(8); assert.equal(editor.hits.length, 0);
   assert.ok(editor.render(8).every(x => visibleWidth(x) <= 8));
   tui.mode = 'regular'; const cursor = editor.getCursor();
