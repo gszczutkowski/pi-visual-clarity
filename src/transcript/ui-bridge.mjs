@@ -5,13 +5,13 @@ import { exchangeMessage, exchangeTool, exchangeReply } from './subagent-exchang
 import { sourceText, visibleThinking } from '../pi-adapter.mjs';
 import { colors, frame, heading, plain, vertical } from '../frames.mjs';
 import { copySource } from './clipboard.mjs';
-import { attempt, compatibilityWarnings, effect, isRecord, notify, syncResult } from '../compat.mjs';
+import { attempt, compatibilityWarnings, effect, isRecord, MIN_PI_VERSION, notify, supportsPiVersion, syncResult } from '../compat.mjs';
 
-// The ONLY private transcript dependency; verified against Pi 1.8.0 and 1.10.0 components.
+// The ONLY private transcript dependency; always verify the native component shape.
 export function locateTranscript(tui, version = VERSION, onUnsupported) {
   const doc = tui.children?.[0];
   let reason;
-  if (!['1.8.0', '1.10.0'].includes(version)) reason = 'unsupported version; supported: 1.8.0, 1.10.0';
+  if (!supportsPiVersion(version)) reason = `unsupported version; requires Pi >=${MIN_PI_VERSION} (stable)`;
   else if (!doc) reason = 'document missing at root child 0';
   else if (doc.constructor !== Container) reason = 'expected native Container at root child 0 (constructor mismatch)';
   else if (!Array.isArray(doc.children)) reason = 'expected document children array';

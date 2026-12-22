@@ -1,6 +1,10 @@
 # Physical terminal acceptance
 
-**Status: not verified for Pi 1.8.0 or 1.10.0.** Record the exact Pi version for each run. These checks require the target terminal. Automated mouse events, mocked clipboard transports, in-memory branches and simulated reloads do **not** replace them. See [automated verification](../README.md#verification) for the checks that do not require a Pi session.
+**Status: full physical acceptance remains pending; minimum supported host is stable Pi 1.8.0.** Record the exact Pi version for each run. These checks require the target terminal. Automated mouse events, mocked clipboard transports, in-memory branches and simulated reloads do **not** replace them. See [automated verification](../README.md#verification) for the checks that do not require a Pi session.
+
+## Targeted Pi 1.11.0 check
+
+The operator confirmed the three transcript frames (including Agent activity), mouse expansion of the tool group, and restoration after `/reload` without compatibility warnings. This used an explicitly approved local checkout, a fresh synthetic session and Pi 1.11.0 in a separate fullscreen console, with other extensions disabled and no model requests or actual tool execution. Terminal output also contained all three frames without compatibility warnings. This is a targeted replay/reload check, not completion of the full acceptance procedure below: clipboard delivery, live streaming, all editor checks, regular-mode physical behavior and the optional subagent panel remain unverified.
 
 ## Authorization prerequisite
 
@@ -9,7 +13,7 @@ Before any launch, obtain a separate affirmative approval for the local non-npm 
 ## First gate: transcript and copy (run before further visual acceptance)
 
 1. In a separate Windows Terminal tab, after the above approval, run `cd E:/Repositories/pi-visual-clarity`. Expected: the disposable test conversation uses this checkout, not a private production task.
-2. In that tab, run `pi --tui-mode fullscreen -e E:/Repositories/pi-visual-clarity/index.ts`. Expected: Pi 1.8.0 or 1.10.0, native editor focus and the clarity footer; no unsupported-layout/foreign-owner warning. The explicit CLI flag does not change global settings.
+2. In that tab, run `pi --tui-mode fullscreen -e E:/Repositories/pi-visual-clarity/index.ts`. Expected: stable Pi >=1.8.0, native editor focus and the clarity footer; no unsupported-layout/foreign-owner warning. The explicit CLI flag does not change global settings.
 3. Leave the terminal **non-maximized**, approximately 80 columns wide. Expected: this is still Pi fullscreen input mode; OS window maximization is not Pi's mode.
 4. Submit a harmless request asking for a visible progress comment, one native tool (e.g. `bash` with `pwd`), and a multi-paragraph final answer containing a Markdown code block with an internal blank line. Expected: one prompt, one tool, one final answer; an intermediate answer relocates once when work continues.
 5. Click the prompt's `󰆏` header control. Expected: editor focus is retained; only a confirmed clipboard/read-back changes it to ``; unconfirmed/failure does not.
@@ -55,8 +59,8 @@ A fallback/unsupported-layout warning, wrong copy or lost content **fails this g
 
 ```text
 Project: E:/Repositories/pi-visual-clarity
-Task: physical acceptance of pi-visual-clarity (supports Pi 1.8.0 and 1.10.0, optional pi-subagents 0.90.0)
-Pi version tested: [1.8.0/1.10.0]
+Task: physical acceptance of pi-visual-clarity (supports stable Pi >=1.8.0, optional pi-subagents 0.90.0)
+Pi version tested: [exact version]
 Exact local source approval: [approved/not approved]
 Terminal/font: [name/version + font]
 Pi input mode (CLI flag): [fullscreen/regular]

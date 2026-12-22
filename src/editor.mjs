@@ -1,6 +1,6 @@
 import { CustomEditor, VERSION } from '@earendil-works/pi-coding-agent';
 import { Container, sliceByColumn, visibleWidth, stripTerminalSequences } from '@earendil-works/pi-tui';
-import { attempt, compatibilityWarnings, effect, syncResult } from './compat.mjs';
+import { attempt, compatibilityWarnings, effect, MIN_PI_VERSION, supportsPiVersion, syncResult } from './compat.mjs';
 
 const geometry = new WeakMap();
 function prepare(editor, width) {
@@ -58,11 +58,15 @@ export function mountNavigation(ctx, tui, warn = compatibilityWarnings(() => ctx
   const hooks = () => warn('prompt navigation', 'Pi editor hooks unavailable; native editing retained.');
   const failed = () => warn('prompt navigation', 'editor render or input hook failed; native editing retained.');
   const noop = () => {};
-  if (!['1.8.0', '1.10.0'].includes(VERSION) || typeof ctx.ui?.getEditorComponent !== 'function') { hooks(); return noop; }
+  if (!supportsPiVersion(VERSION)) {
+    warn('prompt navigation', `Pi ${VERSION}; requires Pi >=${MIN_PI_VERSION} (stable); native editing retained.`);
+    return noop;
+  }
+  if (typeof ctx.ui?.getEditorComponent !== 'function') { hooks(); return noop; }
   let factory;
   try { factory = syncResult(ctx.ui.getEditorComponent()); } catch { hooks(); return noop; }
   if (factory) { warn('prompt navigation', 'another extension owns the editor; existing editor retained.'); return noop; }
-  // Pi 1.8.0 and 1.10.0 retain the regular component tree in both modes. Never call
+  // Guard the native component tree in both modes. Never call
   // setEditorComponent: it restores text but discards undo/history/paste state.
   const slot = tui?.children?.[4], editor = slot?.children?.[0];
   // During /reload Pi keeps a temporary Container here until after session_start.
