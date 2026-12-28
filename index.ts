@@ -297,13 +297,16 @@ export default function visualClarity(pi) {
     if (envelope) observer.observe(envelope, data.toolCalls);
   });
   pi.registerCommand('clarity', {
-    description: 'Visual clarity: on | off | copy prompt/answer | activity up/down/hide/show/details',
+    description: 'Visual clarity: on | off | copy prompt/answer/block N | activity up/down/hide/show/details',
     handler: async (args, context) => {
       try {
-        const [action, target] = args.trim().split(/\s+/);
+        const [action, target, index] = args.trim().split(/\s+/);
         if (action === 'off') { dispose(); return; }
         if (action === 'on') { attempt(() => mount(context), mountFailed); return; }
         if (action === 'copy' && ['prompt', 'answer'].includes(target)) { await bridge?.copyLatest(target); return; }
+        if (action === 'copy' && target === 'block' && /^[1-9]\d*$/.test(index ?? '') && Number.isSafeInteger(Number(index))) {
+          await bridge?.copyLatestBlock(Number(index)); return;
+        }
         if (action === 'activity' && mountId && config.asyncActivity.enabled) {
           if (target === 'up' || target === 'down') attempt(() => panel?.scroll(target === 'up' ? -1 : 1), failPanel);
           else if (target === 'hide' || target === 'show') attempt(() => panel?.setVisible(target === 'show'), failPanel);
@@ -316,7 +319,7 @@ export default function visualClarity(pi) {
           }
           return;
         }
-        notify(context, 'Use /clarity on|off|copy prompt|copy answer|activity up|down|hide|show|details. Config changes apply on /reload.', 'info');
+        notify(context, 'Use /clarity on|off|copy prompt|copy answer|copy block N|activity up|down|hide|show|details. Config changes apply on /reload.', 'info');
       } catch { warn('/clarity', 'command callback failed; affected action skipped.'); }
     },
   });

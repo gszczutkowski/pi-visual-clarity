@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [0.7.0]
+
+- Give existing code blocks and blockquotes in Agent answer separate local copy frames, including code inside lists. Copy fragment source without screen-wrap newlines; preserve real multiline code and tabs. Add `/clarity copy block N` for keyboard/regular-mode access. No model calls, prompt changes or additional model tokens are introduced.
+
 ## [0.6.3]
 
 - Require stable Pi >=1.8.0 instead of an exact-version allowlist, restoring transcript rendering and prompt navigation on Pi 1.11.0. Keep native-layout, hook and foreign-owner guards for incompatible hosts. Test Pi 1.11.0 and the latest stable host in CI.

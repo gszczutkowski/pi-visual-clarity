@@ -5,6 +5,7 @@ import { exchangeMessage, exchangeTool, exchangeReply } from './subagent-exchang
 import { sourceText, visibleThinking } from '../pi-adapter.mjs';
 import { colors, frame, heading, plain, vertical } from '../frames.mjs';
 import { copySource } from './clipboard.mjs';
+import { fragmentMarkdown, fragments } from './fragments.mjs';
 import { attempt, compatibilityWarnings, effect, isRecord, MIN_PI_VERSION, notify, supportsPiVersion, syncResult } from '../compat.mjs';
 
 // The ONLY private transcript dependency; always verify the native component shape.
@@ -41,7 +42,7 @@ function promptBody(row) {
     },
   };
 }
-function part(row, kind, padding = row.outputPad) {
+function part(row, kind, padding = row.outputPad, decorate = child => child) {
   if (kind === 'thinking' && row.lastMessage.content.some(b => b.type === 'thinking' && b.redacted && b.thinking)) {
     const source = row;
     row = new AssistantMessageComponent({ ...source.lastMessage, content: source.lastMessage.content.filter(b => b.type !== 'thinking' || !b.redacted) }, source.hideThinkingBlock, source.markdownTheme, '', source.outputPad, source.markdownTransformers, source.messageId, source.timestamp);
@@ -51,7 +52,7 @@ function part(row, kind, padding = row.outputPad) {
     invalidate() {},
     render(width) {
       const children = row.contentContainer.children.filter(c => !(c instanceof Spacer));
-      const selected = kind === 'text' ? children.filter(c => c instanceof Markdown || c instanceof Text)
+      const selected = kind === 'text' ? children.filter(c => c instanceof Markdown || c instanceof Text).map((c, index) => c instanceof Markdown ? decorate(c, index) : c)
         : children.filter(c => !(c instanceof Markdown) && !(c instanceof Text));
       // Hidden thinking is not source text and must not become a synthesized heading.
       content = vertical(selected.filter((c, index) => kind !== 'thinking' || !(row.thinkingVisibilityOverrides.get(index) ?? row.hideThinkingBlock)));
@@ -248,7 +249,12 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
     const projected = conversation(records);
     const components = projected.map(s => {
       if (s.kind === 'prompt') return copyFrame(s.id, s.text, promptBody(handles.get(s.id)), { title: 'User prompt', color: colors.prompt });
-      if (s.kind === 'answer') return copyFrame(s.id, s.text, part(handles.get(s.id), 'text'), { title: 'Agent answer', color: colors.answer });
+      if (s.kind === 'answer') {
+        const row = handles.get(s.id);
+        const body = part(row, 'text', row.outputPad, (markdown, index) => fragmentMarkdown(markdown,
+          (source, child, options) => copyFrame(`${s.id}:markdown:${index}:block:${source.index}`, source.text, child, options)));
+        return copyFrame(s.id, s.text, body, { title: 'Agent answer', color: colors.answer });
+      }
       if (s.kind === 'activity') return frame(vertical(s.items.map(item)), { title: 'Agent activity', color: colors.activity });
       if (s.kind === 'exchange') return item(s);
       if (s.nativeOnly) {
@@ -300,6 +306,15 @@ export function mountTranscript(tui, ctx, { version = VERSION, copy = copySource
       const row = sections.findLast(r => r.kind === kind);
       if (row?.text !== undefined) return doCopy(row.id, row.text);
       notify(ctx, `No ${kind} source in this branch`, 'warning');
+    }, failed),
+    copyLatestBlock: index => active && attempt(() => {
+      const answer = conversation(readRows()).findLast(r => r.kind === 'answer');
+      const children = answer && handles.get(answer.id)?.contentContainer?.children.filter(c => c instanceof Markdown || c instanceof Text);
+      const blocks = children?.flatMap((child, i) => child instanceof Markdown
+        ? fragments(child.text).map(block => ({ ...block, id: `${answer.id}:markdown:${i}:block:${block.index}` })) : []);
+      const block = blocks?.[index - 1];
+      if (block) return doCopy(block.id, block.text);
+      notify(ctx, 'No such block in the latest answer', 'warning');
     }, failed),
     savedError: record => active && busy && attempt(() => {
       const rows = readRows().filter(r => r.kind !== 'separator');
