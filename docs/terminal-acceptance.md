@@ -30,6 +30,13 @@ Before any launch, obtain a separate affirmative approval for the local non-npm 
 
 A fallback/unsupported-layout warning, wrong copy or lost content **fails this gate**. Do not label it passed because native rendering still works.
 
+## Inner answer-fragment copy (physical acceptance pending)
+
+1. In the approved fullscreen test session, display an answer with a language-tagged code block inside a numbered list, a long single-line command, multiline code with a blank line/tab, and a blockquote. Expected: separate inner code/quote frames, without requiring new model instructions or additional model requests.
+2. Click each inner copy icon after narrowing the terminal. Expected: independent copy controls; the pasted command remains one logical line and multiline code retains its real line breaks, blank lines and tabs, without fences or borders.
+3. Click the outer `Agent answer` icon. Expected: the whole original answer, including its Markdown, still copies.
+4. In regular mode run `/clarity copy block 1`, then `/clarity copy block 2`. Expected: the first and second code/quote fragments of the latest answer, in document order; terminal mouse selection remains native.
+
 ## Independent editor and regular-mode checks
 
 1. Start the same approved extension with `pi --tui-mode fullscreen -e E:/Repositories/pi-visual-clarity/index.ts` in an 80×20-cell terminal. Expected: navigation mounted only on Pi's native editor, never another extension's editor.
@@ -68,6 +75,7 @@ OS window state and cell sizes: [non-maximized/maximized; widths × rows]
 First failing section/step (or all passed): [result]
 Observed vs expected: [short result]
 Prompt/answer pasted source equality: [equal/difference/unverified; no private text]
+Inner code/quote copy, wrapped command and real multiline/tab fidelity: [result/not_verified]
 Copy feedback: [confirmed check/unconfirmed/failure]
 Native focus + disable + reload: [result]
 Editor draft/undo/autocomplete: [result]

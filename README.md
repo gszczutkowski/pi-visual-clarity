@@ -41,6 +41,7 @@ This temporary launch does not install the package or edit settings. For [termin
 | Disable all surfaces/capture in this runtime | `/clarity off` |
 | Re-enable according to config | `/clarity on` |
 | Copy latest full source, including Markdown/indentation | `/clarity copy prompt`, `/clarity copy answer` |
+| Copy a code/quote block from the latest answer (1-based document order) | `/clarity copy block N` |
 | Expand all native tool/message groups; reset local overrides | Pi `app.tools.expand` (default Ctrl+O) |
 | Local disclosure/copy | Fullscreen left click on the visible control |
 | Async local pages | `/clarity activity up`, `/clarity activity down`; header arrows/wheel in fullscreen |
@@ -71,6 +72,7 @@ To persistently disable the extension, set `enabled: false` in its base configur
 ## Presentation
 
 - `User prompt` without the native gray message background, rounded purple `Agent activity`, green `Agent answer`. Native Markdown formatting is retained; disabling the extension restores the original prompt background.
+- Existing code blocks and blockquotes inside `Agent answer` get their own rounded copy frames. Code titles use the language (or `code`); quotes use `Tekst do skopiowania`, without guessing whether prose is a prompt. Quotes display their source Markdown as plain text. Copy excludes fences, quote markers and frames, preserves real line breaks and tabs, and never includes screen-wrap newlines. The outer answer copy still includes the whole original answer. Fullscreen uses the local icon; regular mode also supports `/clarity copy block N` (1-based order in the latest answer). A quote is one fragment, including any code it contains. Unsupported fragment rendering or foreign Markdown transformations retain native Markdown. This is local presentation only: no prompt changes, history entries, model requests or additional model tokens.
 - An intermediate green answer moves to its chronological activity position when work continues; the final answer is not a copy of that update.
 - Native tools/results, failures, Markdown, notices and meaningful internal blank lines remain. Notice boundaries split activity rather than being reordered.
 - The first untitled tool group **per activity frame** uses `Agent research`; later untitled groups use `AI tools`. Saved visible headings survive replay. No `Thinking...` is generated; hidden/redacted reasoning is not reconstructed.

@@ -39,7 +39,7 @@ chat.addChild(progress);
 const tool = new ToolExecutionComponent('read', call.id, call.arguments, {}, undefined, tui, process.cwd());
 tool.updateResult({ content: [{ type: 'text', text: 'Bundled tool result' }], isError: false });
 chat.addChild(tool);
-chat.addChild(new AssistantMessageComponent(assistant('Bundled final answer')));
+chat.addChild(new AssistantMessageComponent(assistant('Bundled final answer\n\n```powershell\nGet-Date\n```\n\n> Paste this text')));
 for (const mode of ['regular', 'fullscreen']) for (const appearance of ['dark', 'light']) {
   tui.mode = mode; theme.appearance = appearance;
   for (const width of [80, 45, 120, 80]) {
@@ -50,6 +50,8 @@ for (const mode of ['regular', 'fullscreen']) for (const appearance of ['dark', 
     assert.equal(rendered.match(/Checking native components/g)?.length, 1);
     assert.equal(rendered.match(/Agent answer/g)?.length, 1);
     assert.equal(rendered.match(/Bundled final answer/g)?.length, 1);
+    assert.match(rendered, /╭─ powershell 󰆏/);
+    assert.match(rendered, /╭─ Tekst do skopiowania 󰆏/);
     assert.doesNotMatch(rendered, /Bundled tool result/);
     expanded = true;
     assert.match(document.render(width).map(stripTerminalSequences).join('\n'), /Bundled tool result/);
