@@ -6,6 +6,7 @@ import { attempt, compatibilityWarnings, effect, isRecord, notify, syncResult } 
 import { PiAdapter, branchEntries, branchScope, customActivity, footerFacts, validScope } from './src/pi-adapter.mjs';
 import { BranchRuns } from './src/async-activity/branch-runs.mjs';
 import { SubagentsAdapter } from './src/async-activity/subagents-adapter.mjs';
+import { isLaunchTool, isWaitTool } from './src/async-activity/run-fields.mjs';
 import { nestedResult } from './src/async-activity/nested-results.mjs';
 import { mountTranscript } from './src/transcript/ui-bridge.mjs';
 import { renderFooter } from './src/footer/render-footer.mjs';
@@ -275,19 +276,31 @@ export default function visualClarity(pi) {
     settle(context);
   });
   on('tool_call', (event, context) => {
-    if (!observer || event.parentToolCallId || event.toolName !== 'subagent') return;
+    if (!observer || !event.parentToolCallId && !isLaunchTool(event.toolName)) return;
     const scope = branchScope(context), entries = branchEntries(context, scope);
     if (!continues(data.scope, { scope, entries })) return;
-    const entry = entries.findLast(e => e.type === 'message' && e.message.role === 'assistant' && e.message.content.some(b => b.type === 'toolCall' && b.id === event.toolCallId && b.name === 'subagent'));
+    if (event.parentToolCallId) {
+      const root = data.calls.get(event.parentToolCallId)?.rootToolCallId ?? event.parentToolCallId;
+      const entry = entries.findLast(e => e.type === 'message' && e.message.role === 'assistant' &&
+        e.message.content.some(b => b.type === 'toolCall' && b.id === root));
+      if (entry) {
+        for (const call of entry.message.content) data.remember(call);
+        data.rememberNested(event);
+      }
+      return;
+    }
+    const entry = entries.findLast(e => e.type === 'message' && e.message.role === 'assistant' && e.message.content.some(b => b.type === 'toolCall' && b.id === event.toolCallId && b.name === event.toolName));
     if (entry && typeof event.toolCallId === 'string') {
       for (const call of entry.message.content) data.remember(call, call.id === event.toolCallId ? event.input : undefined);
     }
   });
   for (const name of ['tool_execution_update', 'tool_execution_end']) on(name, event => {
-    if (!observer || event.parentToolCallId) return;
+    if (!observer || event.parentToolCallId && !data.calls.has(event.parentToolCallId)) return;
     const details = (event.partialResult ?? event.result)?.details;
-    if (event.toolName === 'bg_wait' && details?.mode === 'management') observer.observe({ notification: true, details }, data.toolCalls);
-    if (event.toolName !== 'subagent') return;
+    if (isWaitTool(event.toolName) && details?.mode === 'management') observer.observe({ notification: true, details }, data.toolCalls);
+    const call = data.calls.get(event.toolCallId);
+    const root = event.parentToolCallId && (data.calls.get(event.parentToolCallId)?.rootToolCallId ?? event.parentToolCallId);
+    if (!isLaunchTool(event.toolName) || call?.name !== event.toolName || call.rootToolCallId !== (root || undefined)) return;
     const envelope = data.toolEnvelope(event.toolCallId, details, event.args, name === 'tool_execution_update');
     if (envelope) observer.observe(envelope, data.toolCalls);
   });

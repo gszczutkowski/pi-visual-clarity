@@ -1,6 +1,6 @@
 # pi-visual-clarity
 
-Read-only conversation presentation for **Pi >=1.8.0 (stable)**, with optional **pi-subagents 0.90.0 observer RPC v1** integration. No runtime dependencies to install: Pi supplies its own packages.
+Read-only conversation presentation for **Pi >=1.8.0 (stable)**, with optional **pi-subagents 0.91.0 observer RPC v1** integration (including older 0.90.0 session replay). No runtime dependencies to install: Pi supplies its own packages.
 
 **Status: implemented and component-tested; physical target-terminal acceptance is pending.** A native fallback does not pass acceptance.
 
@@ -113,9 +113,9 @@ Endpoint/schema behavior is component-tested with synthetic responses, **not acc
 
 The adapter issues only `ping` and `status`, subscribes before sending/reading, coalesces advertised invalidations and cancels pending requests on scope changes. There is **no status polling/reconnect loop, agent launch, directory scan or age-based dead-process inference**.
 
-Only native launches on the current Pi branch and their confirmed descendants are admitted. A single run and its own `step:0` share one row, even alongside nested runs; real workflow stages and retries stay distinct. The whole tree contributes to counts, including rows outside the viewport. Missing evidence makes totals lower bounds (`+`). See [identity, icons and recovery](docs/subagent-activity.md).
+Only native launches on the current Pi branch and their confirmed descendants are admitted. This includes `subagent`, `subagent_workflow`, `subagent_resume`, and live codemode calls with an evidenced native parent; `subagent_wait` results enrich known runs only. Older `subagent` action/workflow calls and `bg_wait` results remain readable. A single run and its own `step:0` share one row, even alongside nested runs; real workflow stages and retries stay distinct. The whole tree contributes to counts, including rows outside the viewport. Missing evidence makes totals lower bounds (`+`). See [identity, icons and recovery](docs/subagent-activity.md).
 
-Execution, structured work outcome and acceptance are separate. A completed process without a known verdict shows `? wynik niedostępny`, not a green check. The panel uses existing typed foreground results, session-bound live completion events and saved wait results. pi-subagents 0.90.0 snapshots and notices alone do **not** recover all nested labels or verdicts, particularly after reload. [Proposed observer extension](docs/pi-subagents-observer.md) · [implementation prompt](docs/pi-subagents-implementation-prompt.md).
+Execution, structured work outcome and acceptance are separate. A completed process without a known verdict shows `? wynik niedostępny`, not a green check. The panel uses existing typed foreground results, session-bound live completion events and saved wait results. pi-subagents 0.91.0 snapshots and notices alone do **not** recover all nested labels or verdicts, particularly after reload. Pi saves nested codemode call arguments, not their results; after reload a missing run-ID binding stays unavailable instead of being inferred from script text or notification order. See the [0.91.0 compatibility research](docs/pi-subagents-compatibility.md). [Proposed observer extension](docs/pi-subagents-observer.md) · [implementation prompt](docs/pi-subagents-implementation-prompt.md).
 
 In **trusted projects only**, `asyncActivity.nestedResults` also lets the panel read the [local lifecycle result](docs/subagent-activity.md#nested-results) for an observed, finished child of a single background run when the observer lacks outcome support. Set it to `false` to use only observer and current-branch evidence. Missing, expired or unverified records do not establish success.
 
@@ -150,13 +150,15 @@ npm run check
 
 Node 24+. Tests resolve installed host packages using `npm root -g`; set `PI_TEST_HOST` to the installed `pi-coding-agent` directory if necessary. No dependency installation, Pi session launch, credentials, agents or real clipboard access are required. Temporary test data stays in unique `tests/.tmp/` directories and is removed by its owning fixture.
 
+To additionally verify the published pi-subagents producer contracts, install the chosen Pi version and `pi-subagents@0.91.0` together in one isolated local npm prefix (not globally). Point `PI_TEST_HOST` and `PI_TEST_SUBAGENTS` at their package directories under that prefix's `node_modules` and run `npm test`. The shared local dependency tree supplies optional peers such as `typebox` to the upstream source modules; separate global installs do not. This imports only pure launch/snapshot/wait producers, not the extension entry, and launches no agents. Without that variable, this one conformance test is explicitly skipped; the fixture and lifecycle tests still run.
+
 `npm run check` is a syntax check, **not** a TypeScript typecheck. The test suite covers native transcript and editor components, transcript compatibility reasons, bundled Pi virtual-module imports, a real in-memory SessionManager sibling tree, replay and sparse/stale observer replies, simulated runtime replacement, bounded diagnostics and concurrent Node writers. For mouse, clipboard and actual reload behavior, see [physical terminal acceptance](docs/terminal-acceptance.md).
 
 ## Versioning and releases
 
 Versions use SemVer. While below 1.0, minor releases may introduce breaking changes; patch releases contain compatible fixes. `CHANGELOG.md` records changes and is read by Pi after a package version increases.
 
-GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and a matrix of Pi 1.8.0, 1.10.0, 1.11.0 and latest stable test hosts. No extension is installed or loaded into a Pi session by CI.
+GitHub Actions runs syntax checks and tests on pull requests and pushes to `main`, using Node.js 24 and a matrix of Pi 1.8.0, 1.10.0, 1.11.0, 1.12.0 and latest stable test hosts, with pi-subagents 0.91.0 producer conformance checks. No extension is installed or loaded into a Pi session by CI.
 
 **One-time release setup:** In GitHub **Settings → Rules → Rulesets**, activate a tag ruleset for `v*` that restricts updates and deletions, with no bypass actors. Leave tag creation allowed. Only after enabling that ruleset, set the Actions repository variable `RELEASE_TAGS_PROTECTED` to `true`. Remove the variable before disabling the rule. The workflow does not inspect the ruleset; the variable confirms the repository-side protection that keeps the tag fixed between verification and publication.
 

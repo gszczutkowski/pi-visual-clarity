@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [0.7.1]
+
+- Support pi-subagents 0.91.0 workflow/resume tools, `options.chain`, inherited parallel models and `subagent_wait` results in live activity and branch replay, while retaining older session formats. Validation/status/control calls cannot establish launch identity.
+- Observe codemode delegations beneath an evidenced current-branch native parent without parsing scripts. Preserve live evidence on settlement; do not fabricate missing nested result IDs after reload.
+- Reconcile materialized workflow snapshot `runId` fields with existing keyed rows and descendants, preserving separate retries and lower-bound counts. Use advertised process-terminal events only to refresh status, never to infer task success.
+- Keep `subagent_steer` text exchanges in Agent activity. Add published pi-subagents 0.91.0 producer conformance checks and Pi 1.12.0 to CI; document verified contracts and remaining recovery limits.
+
 ## [0.7.0]
 
 - Give existing code blocks and blockquotes in Agent answer separate local copy frames, including code inside lists. Copy fragment source without screen-wrap newlines; preserve real multiline code and tabs. Add `/clarity copy block N` for keyboard/regular-mode access. No model calls, prompt changes or additional model tokens are introduced.

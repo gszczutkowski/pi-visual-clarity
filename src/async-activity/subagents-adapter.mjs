@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { list, record, nativeId, stageId, launchMode, incompleteOutput, runFields, snapshotRows } from './run-fields.mjs';
+import { list, record, nativeId, stageId, launchInput, launchMode, incompleteOutput, runFields, snapshotRows } from './run-fields.mjs';
 import { attempt, effect, isRecord } from '../compat.mjs';
 export { runFields, snapshotRows };
 
 const modes = new Set(['single', 'parallel', 'chain', 'workflow']);
 const stepKey = value => Number.isSafeInteger(value) && value >= 0 ? `step:${value}` : undefined;
-// pi-subagents 0.90.0 scripted-workflow.js KEY_PATTERN, not the generic stage ID grammar.
+// pi-subagents 0.90–0.91 scripted-workflow.js KEY_PATTERN, not the generic stage ID grammar.
 const workflowKeyPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const orphan = 'orphan notification omitted; no branch launch anchor';
 const unavailable = 'observer RPC unavailable; evidenced branch history only';
 const invalidReply = Symbol('incompatible observer reply');
-const eventKeys = ['jobsChanged', 'childStatus', 'asyncStarted', 'asyncComplete'];
+const eventKeys = ['jobsChanged', 'childStatus', 'asyncStarted', 'asyncComplete', 'processTerminal'];
 const optionalArray = value => value === undefined || Array.isArray(value);
 // Count outstanding removals across independent loads; the registry holds no session or relay.
 const blockedBuses = globalThis[Symbol.for('pi-visual-clarity.bus-removals')] ??= new WeakMap();
@@ -160,8 +160,10 @@ export class SubagentsAdapter {
         changes.push(this.listen(name, event => {
           if (!this.current() || this.changeDisposers !== changes) return;
           attempt(() => {
-            if (key === 'jobsChanged') {
-              if (!isRecord(event) || event.version !== 1) { this.badEvent(); return; }
+            if (key === 'jobsChanged' || key === 'processTerminal') {
+              if (!isRecord(event) || event.version !== 1 || key === 'processTerminal' && !nativeId(event.runId)) { this.badEvent(); return; }
+              // Runner termination is invalidation, never evidence of a successful task.
+              if (key === 'processTerminal' && !this.store.anchors.has(event.runId)) return;
             } else this.live(key, event);
             this.invalidate();
           }, () => this.badEvent());
@@ -194,7 +196,11 @@ export class SubagentsAdapter {
       const result = snapshotRows(snapshot, this.store.anchors, this.store.runs, this.modes, this.enriched);
       if (result.incompatible) this.warn('incompatible v1 snapshot; invalid data omitted.');
       if (this.eventMapIncomplete) result.reasons.push('observer event updates incomplete');
-      const present = new Set(list(snapshot?.runs).map(r => r?.id));
+      for (const [from, to] of result.aliases ?? []) {
+        this.store.anchors.add(to); this.store.alias(from, to);
+      }
+      if ([...this.store.aliases.values()].includes(null)) result.reasons.push('ambiguous stage identity');
+      const present = new Set([...list(snapshot?.runs).map(r => r?.id), ...result.rows.map(r => r.id), ...(result.aliases ?? []).map(([, id]) => id)]);
       if ([...this.asyncRoots].some(id => !present.has(id))) result.reasons.push('branch launches missing from snapshot');
       const seen = new Set();
       for (const row of result.rows) {
@@ -312,10 +318,11 @@ export class SubagentsAdapter {
     if (event.sessionId !== scope?.sessionId && event.sessionId !== scope?.sessionFile) return;
     const id = nativeId(Object.hasOwn(event, 'runId') ? event.runId : event.id);
     if (!id || Object.hasOwn(event, 'id') && event.id !== id || event.mode !== undefined && !modes.has(event.mode)) { this.badEvent(); return; }
-    if (!this.store.anchors.has(id) && event.mode === 'single' && !event.parentWorkflowRunId && this.launches?.has(event.toolCallId)) {
+    if (!this.store.anchors.has(id) && !event.parentWorkflowRunId && this.launches?.has(event.toolCallId)) {
       const args = this.launches.get(event.toolCallId), mode = launchMode(args);
       if (!mode) this.badEvent();
-      if (mode === 'single' || mode === 'resume') this.observe({ toolCallId: event.toolCallId, args, details: { asyncId: id, mode: 'single' } }, this.launches);
+      if (modes.has(mode) || mode === 'resume') this.observe({ toolCallId: event.toolCallId, args,
+        details: { asyncId: id, mode: event.mode ?? (mode === 'resume' ? 'single' : mode) } }, this.launches);
     }
     if (this.modes.get(event.parentWorkflowRunId) === 'workflow') this.stage(event.parentWorkflowRunId, event.workflowKey, id);
     if (!this.store.anchors.has(id)) return;
@@ -396,7 +403,7 @@ export class SubagentsAdapter {
       const progress = result.progress ?? list(d.progress).find(p => p?.index === result.index);
       const fields = this.resultFields({ ...result, progress, exitCode: partial ? undefined : result.exitCode,
         label: request.label ?? result.label, sessionName: result.sessionName ?? progress?.sessionName, agent: result.agent ?? request.agent,
-        requestedModel: result.requestedModel ?? request.model, thinking: result.thinking ?? progress?.thinking ?? request.thinking },
+        requestedModel: result.requestedModel ?? request.model ?? launch.model, thinking: result.thinking ?? progress?.thinking ?? request.thinking ?? launch.thinking },
         key, single && !own ? id : undefined, partial ? 1 : rank, partial || incomplete ? 'metadata' : source);
       rows.push(fields);
       for (const child of list(result.children)) attached.add(child?.id);
@@ -416,7 +423,7 @@ export class SubagentsAdapter {
     if (slash && (typeof requestId !== 'string' || !requestId.trim())) { this.badEvent(); return; }
     if (!notification && !slash && !branchToolCalls.has(toolCallId)) return;
     if (details !== undefined && !isRecord(details)) { this.badEvent(); return; }
-    const d = record(details), launch = record(args);
+    const d = record(details), launch = record(launchInput('subagent', args));
     if (notification) {
       if (!optionalArray(d.runs) || !optionalArray(d.completions)) this.badEvent();
       for (const run of list(d.runs)) {
@@ -432,7 +439,7 @@ export class SubagentsAdapter {
       this.commit([]); return;
     }
     if (d.mode === 'management') return;
-    const inferred = slash ? 'single' : launchMode(args);
+    const inferred = slash ? 'single' : launchMode(launch);
     if (!inferred) { this.badEvent(); return; }
     if (inferred === 'management') return;
     if (d.mode !== undefined && !modes.has(d.mode) || ['asyncId', 'runId'].some(key => d[key] !== undefined && !nativeId(d[key]))) {

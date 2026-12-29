@@ -66,7 +66,7 @@ A fallback/unsupported-layout warning, wrong copy or lost content **fails this g
 
 ```text
 Project: E:/Repositories/pi-visual-clarity
-Task: physical acceptance of pi-visual-clarity (supports stable Pi >=1.8.0, optional pi-subagents 0.90.0)
+Task: physical acceptance of pi-visual-clarity (supports stable Pi >=1.8.0, optional pi-subagents 0.91.0; older session replay supported)
 Pi version tested: [exact version]
 Exact local source approval: [approved/not approved]
 Terminal/font: [name/version + font]

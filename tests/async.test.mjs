@@ -4,7 +4,6 @@ import { BranchRuns } from '../src/async-activity/branch-runs.mjs';
 import { runFields, SubagentsAdapter, snapshotRows } from '../src/async-activity/subagents-adapter.mjs';
 import { AsyncView, stateLabel, prepareRows } from '../src/async-activity/async-view.mjs';
 import { bus } from './helpers.mjs';
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 function fixture() {
   const store = new BranchRuns(); store.reset({ sessionId: 's', leaf: 'fixture' });
   const raw = [
@@ -138,7 +137,9 @@ test('saved progress duration is retained without inventing unknown metrics', ()
   const row = runFields({ progressSummary: { durationMs: 48000 } }, 'run');
   assert.equal(row.durationMs, 48000); assert.equal(row.turns, undefined); assert.equal(row.tokens, undefined);
 });
-test('RPC subscribes before emit, coalesces invalidations, trailing read, ignores stale response, no idle polling', async () => {
+test('RPC subscribes before emit, coalesces invalidations, trailing read, ignores stale response, no idle polling', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const advance = async ms => { await Promise.resolve(); t.mock.timers.tick(ms); await Promise.resolve(); };
   const events = bus(), store = new BranchRuns(); store.reset({ sessionId: 's', leaf: 'left' }, ['left']);
   let requests = 0, held;
   const warnings = [], changed = 'subagent:jobs-changed';
@@ -152,20 +153,20 @@ test('RPC subscribes before emit, coalesces invalidations, trailing read, ignore
   const adapter = new SubagentsAdapter(events, store, () => {}, { debounceMs: 5, timeoutMs: 100, warning: (_feature, reason) => warnings.push(reason) });
   await adapter.start();
   assert.equal(requests, 1);
-  invalid(); await delay(12);
+  invalid(); await advance(12);
   assert.equal(requests, 1);
   assert.deepEqual(warnings, ['incompatible event or branch activity data; invalid data omitted.']);
   for (let i = 0; i < 10; i++) events.emit(changed, { version: 1 });
-  await delay(12); assert.equal(requests, 2);
+  await advance(12); assert.equal(requests, 2);
   events.emit(changed, { version: 1 });
   held({ asyncSnapshot: { kind: 'pi-subagents.async-status-snapshot', version: 1, omitted: {}, runs: [] } });
-  await delay(12); assert.equal(requests, 3);
+  await advance(12); assert.equal(requests, 3);
   invalid(); assert.equal(adapter.trailing, false);
   assert.equal(warnings.length, 1);
   store.reset({ sessionId: 's', leaf: 'right' }, ['right']);
   held({ asyncSnapshot: { kind: 'pi-subagents.async-status-snapshot', version: 1, omitted: {}, runs: [{ id: 'left', kind: 'subagent', agent: 'worker', state: 'complete' }] } });
-  await delay(10); assert.equal(store.runs.size, 0);
-  const before = requests; await delay(30); assert.equal(requests, before);
+  await advance(10); assert.equal(store.runs.size, 0);
+  const before = requests; await advance(30); assert.equal(requests, before);
   adapter.dispose(); assert.equal(adapter.pending.size, 0); assert.equal(events.listeners.size, 1); // only test RPC server
 });
 test('missing RPC times out and releases subscriptions; orphan late completion cannot import sibling work', async () => {

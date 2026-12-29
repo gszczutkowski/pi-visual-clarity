@@ -43,7 +43,7 @@ export function exchangeReply(entry) {
 export function exchangeTool(name, args, result, partial = false) {
   args ??= {};
   const field = name === 'subagent' && args.action === undefined && args.args === undefined ? 'task'
-    : ['subagent_send', 'subagent_resume', 'caller_ping'].includes(name) ? 'message' : undefined;
+    : ['subagent_send', 'subagent_resume', 'subagent_steer', 'caller_ping'].includes(name) ? 'message' : undefined;
   const content = result?.content;
   // Preserve native rendering for non-text results (for example images).
   if (!field || typeof args[field] !== 'string' || content !== undefined &&

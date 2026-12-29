@@ -7,7 +7,7 @@ import { incompleteOutput, runFields } from './run-fields.mjs';
 const uuid = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i;
 const limit = 256 * 1024;
 
-// pi-subagents 0.90.0 lifecycle v3. Never follow a path supplied by a report or snapshot.
+// pi-subagents 0.90–0.91 lifecycle v3. Never follow a path supplied by a report or snapshot.
 function tempRoot() {
   const configured = process.env.PI_SUBAGENTS_TEMP_ROOT?.trim();
   if (configured) return isAbsolute(configured) ? resolve(configured) : undefined;
