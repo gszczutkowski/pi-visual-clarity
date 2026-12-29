@@ -1,6 +1,6 @@
 # Proposal: bounded activity details on observer RPC v1
 
-**Status: proposed, not shipped by pi-subagents 0.90.0.** [Standalone producer prompt](pi-subagents-implementation-prompt.md) · [panel rules](subagent-activity.md). Evidence below is from the installed Pi 1.10.0 and pi-subagents 0.90.0 packages, not a reconstruction of any private session. Paths refer to producer source (`.js` in the npm build, `.ts` in a checkout).
+**Status: proposed, not shipped by pi-subagents 0.90.0 or 0.91.0.** The original 0.90.0 evidence below remains historical; the [0.91.0 compatibility review](pi-subagents-compatibility.md) confirms the unchanged outcome-capability gap and the now-supported materialized-lane `runId` field. [Standalone producer prompt](pi-subagents-implementation-prompt.md) · [panel rules](subagent-activity.md). Evidence below is from the installed Pi 1.10.0 and pi-subagents 0.90.0 packages, not a reconstruction of any private session. Paths refer to producer source (`.js` in the npm build, `.ts` in a checkout).
 
 ## What the public path actually supplies
 

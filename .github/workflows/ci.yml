@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        pi-version: ['1.8.0', '1.10.0', '1.11.0', 'latest']
+        pi-version: ['1.8.0', '1.10.0', '1.11.0', '1.12.0', 'latest']
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,6 +23,6 @@ jobs:
         with:
           node-version: '24'
       - name: Install test host
-        run: npm install --global @earendil-works/pi-coding-agent@${{ matrix.pi-version }}
+        run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@${{ matrix.pi-version }} pi-subagents@0.91.0
       - run: npm run check
-      - run: npm test
+      - run: PI_TEST_SUBAGENTS="$(npm root -g)/pi-subagents" npm test

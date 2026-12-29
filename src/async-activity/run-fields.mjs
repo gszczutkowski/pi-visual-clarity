@@ -1,4 +1,4 @@
-import { stripVTControlCharacters } from 'node:util';
+import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util';
 import { truncateToWidth } from '@earendil-works/pi-tui';
 import { isRecord } from '../compat.mjs';
 
@@ -10,11 +10,42 @@ const number = x => typeof x === 'number' && Number.isFinite(x) && x >= 0 ? x : 
 const text = x => typeof x === 'string' && x.trim() ? x.trim() : undefined;
 const agentStep = step => isRecord(step) && text(step.agent) && (step.task === undefined || typeof step.task === 'string');
 const steps = (value, valid) => Array.isArray(value) && value.length > 0 && Array.from(value).every(valid);
+export const isLaunchTool = name => ['subagent', 'subagent_workflow', 'subagent_resume'].includes(name);
+export const isWaitTool = name => name === 'subagent_wait' || name === 'bg_wait';
+
+// Normalize only observed arguments; never evaluate workflow source or read its file.
+export function launchInput(name, args) {
+  if (!isLaunchTool(name) || !isRecord(args)) return;
+  if (name === 'subagent') {
+    // Older saved calls include unset placeholders and options.script.
+    args = Object.fromEntries(Object.entries(args).filter(([key, value]) => value !== 'null' && !(key === 'workflow' && value === 'false')));
+  }
+  if (args.options !== undefined && !isRecord(args.options)) return;
+  if (name === 'subagent_resume') {
+    if (!text(args.id) || args.action !== undefined || args.message !== undefined && typeof args.message !== 'string' ||
+        args.index !== undefined && (!Number.isSafeInteger(args.index) || args.index < 0)) return;
+    return { ...args, action: 'resume' };
+  }
+  if (name === 'subagent_workflow') {
+    if (['action', 'workflow', 'workflowScript', 'agent', 'tasks', 'chain'].some(key => args[key] !== undefined) ||
+        args.validate !== undefined && typeof args.validate !== 'boolean') return;
+    const sources = ['script', 'file', 'name'].filter(key => args[key] !== undefined);
+    if (sources.length > 1 || sources.some(key => !text(args[key]))) return;
+    return { ...args, ...(args.validate ? { action: 'validate' } : {}), workflow: args.name ?? args.file ?? true,
+      workflowScript: args.script, model: args.options?.model, label: args.options?.label };
+  }
+  const chain = args.options?.chain;
+  if (chain !== undefined) {
+    if (args.chain !== undefined && !isDeepStrictEqual(args.chain, chain)) return;
+    return { ...args, chain };
+  }
+  return args;
+}
+
 // An unknown argument shape cannot establish launch provenance.
 export function launchMode(args) {
-  if (!isRecord(args)) return;
-  // Saved calls precede pi-subagents 0.90.0's placeholder and options lowering.
-  args = Object.fromEntries(Object.entries(args).filter(([key, value]) => value !== 'null' && !(key === 'workflow' && value === 'false')));
+  args = launchInput('subagent', args);
+  if (!args) return;
   const rawAction = args.action;
   if (rawAction !== undefined || Object.hasOwn(args, 'action')) {
     const action = text(rawAction);
@@ -122,7 +153,7 @@ export function runFields(raw, id, parentId, rank = 1, source = 'structuredOutpu
 }
 
 export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = new Map(), enriched = false) {
-  const rows = [], reasons = new Set();
+  const rows = [], aliases = [], reasons = new Set();
   if (snapshot?.kind !== 'pi-subagents.async-status-snapshot' || snapshot.version !== 1 || !Array.isArray(snapshot.runs))
     return { rows, reasons: ['snapshot unavailable'], incompatible: true };
   let incompatible = false;
@@ -135,7 +166,9 @@ export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = n
   const visited = new WeakSet();
   function validNode(node, owner) {
     if (!isRecord(node) || !['step', 'subagent', 'workflow'].includes(node.kind) ||
-        !(node.kind === 'step' ? owner && stageId(owner, node.id) : nativeId(node.id))) { malformed(); return false; }
+        !(node.kind === 'step' ? owner && stageId(owner, node.id) : nativeId(node.id)) ||
+        node.kind === 'step' && Object.hasOwn(node, 'runId') && (!nativeId(node.runId) ||
+          node.runId === owner && node.id !== 'step:0' && node.id !== owner)) { malformed(); return false; }
     return true;
   }
   function childrenOf(node, owner) {
@@ -144,9 +177,10 @@ export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = n
   }
   function walk(node, parentId, owner) {
     const step = node.kind === 'step';
-    const id = step ? stageId(owner, node.id) : nativeId(node.id);
+    const id = step ? node.runId ?? stageId(owner, node.id) : nativeId(node.id);
     if (visited.has(node)) { malformed(); return; }
     visited.add(node);
+    if (step && node.runId) aliases.push([stageId(owner, node.id), id]);
     const children = childrenOf(node, id);
     const steps = children.filter(c => c?.kind === 'step');
     const mode = modes.get(id) ?? knownRuns.get(id)?.mode ?? (enriched ? node.mode : undefined);
@@ -159,7 +193,7 @@ export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = n
     // An explicit single launch owns step:0 even beside materialized child steps. Never match by title.
     const single = mode === 'single';
     const ownSteps = node.kind === 'subagent' && (single || steps.length === 1 && (!limited || knownRuns.get(id)?.selfStep))
-      ? steps.filter(s => (s.id === 'step:0' || single && s.id === id) &&
+      ? steps.filter(s => (s.id === 'step:0' || single && s.id === id) && (!s.runId || s.runId === id) &&
           (!agent || agent === 'other' || !s.agent || role(s.agent) === role(agent))) : [];
     const self = ownSteps[0];
     const data = self ?? node;
@@ -187,5 +221,5 @@ export function snapshotRows(snapshot, anchors, knownRuns = new Map(), modes = n
     if (anchors.has(root.id)) walk(root);
     else reasons.add('unbound snapshot roots omitted; branch attribution unknown');
   }
-  return { rows, reasons: [...reasons], incompatible };
+  return { rows, aliases, reasons: [...reasons], incompatible };
 }

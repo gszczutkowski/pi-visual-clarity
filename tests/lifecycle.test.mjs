@@ -152,6 +152,78 @@ test('final event has no args: keep branch call labels, replay missed receipts a
   assert.match(panel, /Plan first/); assert.match(panel, /Plan second/); assert.doesNotMatch(panel, /Private prompt/);
   h.handlers.get('session_shutdown')({}, h.ctx); h.server();
 });
+test('0.91 launch fronts and subagent_wait work through live entry handlers, settlement and simulated reload', async t => {
+  const h = setup(), entries = [];
+  h.ctx.sessionManager.getBranch = () => entries;
+  h.ctx.sessionManager.getLeafId = () => entries.at(-1)?.id ?? null;
+  t.after(() => { h.handlers.get('session_shutdown')({}, h.ctx); h.server(); });
+  const append = message => entries.push({ id: `entry-${entries.length}`, parentId: entries.at(-1)?.id ?? null, type: 'message', message });
+  h.handlers.get('session_start')({}, h.ctx); await flush();
+  const launches = [
+    ['subagent_workflow', { name: 'review', options: { model: 'p/model' } }, { mode: 'workflow', runId: 'flow', results: [{ index: 0, runId: 'review', agent: 'reviewer', sessionName: 'Review live', exitCode: 0 }] }],
+    ['subagent_resume', { id: 'old', message: 'Continue' }, { mode: 'single', asyncId: 'resumed', runId: 'resumed', results: [{ index: 0, agent: 'worker', sessionName: 'Continue live', exitCode: 0 }] }],
+    ['subagent', { options: { chain: [{ agent: 'tester', task: 'Private task', label: 'Chain live' }] } }, { mode: 'chain', runId: 'chain', results: [{ index: 0, agent: 'tester', exitCode: 0 }] }],
+  ];
+  for (const [i, [toolName, args, details]] of launches.entries()) {
+    const toolCallId = `modern-${i}`;
+    append(message('', [{ type: 'toolCall', id: toolCallId, name: toolName, arguments: args }]));
+    h.handlers.get('tool_call')({ toolName, toolCallId, input: args }, h.ctx);
+    h.handlers.get('tool_execution_update')({ toolName, toolCallId, args, partialResult: { details } });
+    h.handlers.get('tool_execution_end')({ toolName, toolCallId, result: { details } });
+    append({ role: 'toolResult', toolName, toolCallId, details });
+  }
+  const details = { mode: 'management', results: [], completions: [{ runId: 'resumed', mode: 'single', state: 'complete',
+    results: [{ agent: 'worker', structuredOutput: { status: 'blocked', summary: 'Needs a decision' } }] }] };
+  h.handlers.get('tool_execution_end')({ toolName: 'subagent_wait', result: { details } });
+  append({ role: 'toolResult', toolName: 'subagent_wait', details });
+  h.handlers.get('tool_execution_end')({ toolName: 'subagent_status', toolCallId: 'modern-0', result: { details: {
+    mode: 'single', runId: 'foreign', results: [{ index: 0, agent: 'worker', sessionName: 'Forbidden row' }],
+  } } });
+  const before = structuredClone(entries);
+  for (const stage of ['live', 'settle', 'reload']) {
+    if (stage === 'settle') h.handlers.get('agent_settled')({}, h.ctx);
+    if (stage === 'reload') {
+      h.handlers.get('session_shutdown')({}, h.ctx); h.replaceRuntime();
+      h.handlers.get('session_start')({}, h.ctx); await flush();
+    }
+    const panel = h.widget.render(200).join('\n');
+    for (const label of ['Review live', 'Continue live', 'Chain live', 'Needs a decision']) assert.ok(panel.includes(label), `${stage}: ${label}`);
+    assert.doesNotMatch(panel, /Private task|Forbidden row/);
+    assert.deepEqual(entries, before);
+  }
+});
+test('0.91 codemode launches bind to a native branch parent without parsing scripts or admitting stale nested calls', async t => {
+  const h = setup(), entries = [];
+  h.ctx.sessionManager.getBranch = () => entries;
+  h.ctx.sessionManager.getLeafId = () => entries.at(-1)?.id ?? null;
+  t.after(() => { h.handlers.get('session_shutdown')({}, h.ctx); h.server(); });
+  h.handlers.get('session_start')({}, h.ctx); await flush();
+  entries.push({ id: 'script-entry', parentId: null, type: 'message', message: message('', [{
+    type: 'toolCall', id: 'script-call', name: 'codemode', arguments: { code: 'Private script; never parsed' },
+  }]) });
+  const event = { parentToolCallId: 'script-call', toolName: 'subagent_workflow', toolCallId: 'script-call/1', input: { name: 'review' } };
+  const result = { details: { mode: 'workflow', runId: 'nested-flow', results: [{ index: 0, agent: 'worker', runId: 'nested-child',
+    sessionName: 'Script child', exitCode: 0, structuredOutput: { status: 'passed', summary: 'Script checks passed' } }] } };
+  h.handlers.get('tool_call')({ ...event, parentToolCallId: 'sibling-call' }, h.ctx);
+  h.handlers.get('tool_execution_end')({ ...event, parentToolCallId: 'sibling-call', result });
+  assert.doesNotMatch(h.widget.render(160).join('\n'), /Script child/);
+  h.handlers.get('tool_call')(event, h.ctx);
+  h.handlers.get('tool_execution_end')({ ...event, result });
+  assert.match(h.widget.render(160).join('\n'), /Script child · Script checks passed/);
+  h.handlers.get('tool_execution_end')({ ...event, parentToolCallId: undefined, result: { details: {
+    mode: 'single', runId: 'unparented', results: [{ index: 0, agent: 'worker', sessionName: 'Unparented spoof' }],
+  } } });
+  assert.doesNotMatch(h.widget.render(160).join('\n'), /Unparented spoof/);
+  h.handlers.get('agent_settled')({}, h.ctx);
+  h.handlers.get('tool_execution_end')({ ...event, result });
+  assert.match(h.widget.render(160).join('\n'), /Script child/);
+  const data = new PiAdapter({ sessionManager: h.ctx.sessionManager });
+  assert.equal(data.toolCalls.has(event.toolCallId), false, 'Pi does not persist nested results or call arguments before the root result');
+  entries.length = 0;
+  h.handlers.get('session_tree')({}, h.ctx); await flush();
+  h.handlers.get('tool_execution_end')({ ...event, result });
+  assert.doesNotMatch(h.widget.render(160).join('\n'), /Script child|Private script/);
+});
 test('footer account limits follow model selection and clarity off aborts outstanding fetches', async t => {
   const h = setup(); let calls = 0, pendingSignal;
   h.ctx.model = { provider: 'openai-codex', id: 'gpt-fixture' };
