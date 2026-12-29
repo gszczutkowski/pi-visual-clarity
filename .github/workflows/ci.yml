@@ -23,6 +23,9 @@ jobs:
         with:
           node-version: '24'
       - name: Install test host
-        run: npm install --global --ignore-scripts @earendil-works/pi-coding-agent@${{ matrix.pi-version }} pi-subagents@0.91.0
+        run: npm install --prefix "$RUNNER_TEMP/pi-visual-clarity-host" --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@${{ matrix.pi-version }} pi-subagents@0.91.0
       - run: npm run check
-      - run: PI_TEST_SUBAGENTS="$(npm root -g)/pi-subagents" npm test
+      - run: npm test
+        env:
+          PI_TEST_HOST: ${{ runner.temp }}/pi-visual-clarity-host/node_modules/@earendil-works/pi-coding-agent
+          PI_TEST_SUBAGENTS: ${{ runner.temp }}/pi-visual-clarity-host/node_modules/pi-subagents
